@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import threading
 from datetime import datetime, timezone
@@ -493,7 +494,7 @@ def create_and_start_exam_course_job(
     if run_sync:
         _run_exam_course_pipeline(job.id, session_factory=session_factory)
         db.refresh(job)
-    else:
+    elif not os.environ.get("VERCEL"):
         t = threading.Thread(
             target=_run_exam_course_pipeline,
             args=(job.id, session_factory),
@@ -503,6 +504,175 @@ def create_and_start_exam_course_job(
         t.start()
 
     return job
+
+
+def advance_exam_course_job_step(db: Session, job_id: int) -> ExamCourseJob | None:
+    """Serverless-safe incremental step driver (1 stage or 1 lesson per HTTP call)."""
+    job = db.get(ExamCourseJob, job_id)
+    if not job or job.status in ("completed", "failed"):
+        return job
+
+    try:
+        # Step A: Extract syllabus & build roadmap DAG if not yet created
+        if not job.track_id:
+            job.status = "extracting_syllabus"
+            job.progress_pct = 12
+            job.current_stage_message = "Extracting official syllabus & designing prerequisite roadmap..."
+            db.commit()
+
+            blueprint, citations, _err = generate_structured(
+                db=db,
+                prompt=(
+                    f"User Exam Request: {job.user_request}\n"
+                    f"Target Timeline: {job.target_weeks} weeks\n"
+                    f"Desired Number of Deep Modules: {job.requested_concepts}\n"
+                    f"Optional Pasted Syllabus:\n{job.raw_syllabus_text[:8000]}"
+                ),
+                schema_cls=ExamCourseBlueprintLLM,
+                tier="reasoning",
+                use_google_search=job.use_live_web,
+            )
+            if blueprint is None:
+                blueprint = _build_fallback_blueprint(
+                    job.user_request, job.raw_syllabus_text, job.requested_concepts
+                )
+
+            job.exam_name = blueprint.exam_name
+            job.conducting_body = blueprint.conducting_body
+            job.syllabus_json = blueprint.model_dump_json()
+            job.citations_json = json.dumps(citations)
+
+            doc = IngestedDocument(
+                source_type="syllabus",
+                title=blueprint.exam_name,
+                raw_text=f"Pattern: {blueprint.pattern_summary}\nStrategy: {blueprint.study_strategy}",
+                extracted_skills_json=json.dumps(blueprint.high_yield_topics),
+            )
+            db.add(doc)
+
+            tracked = db.scalar(select(TrackedExam).where(TrackedExam.exam_name == blueprint.exam_name))
+            if not tracked:
+                tracked = TrackedExam(
+                    exam_name=blueprint.exam_name,
+                    conducting_body=blueprint.conducting_body,
+                    category=blueprint.category,
+                    eligibility_match="Auto-extracted from custom exam course request",
+                    application_start=blueprint.application_window,
+                    application_deadline=blueprint.application_window,
+                    exam_date=blueprint.exam_date_window,
+                    official_portal_url=blueprint.official_portal_url,
+                    syllabus_topics_json=json.dumps(blueprint.high_yield_topics),
+                    decision_status="target",
+                    notes=blueprint.study_strategy,
+                )
+                db.add(tracked)
+                db.flush()
+            job.tracked_exam_id = tracked.id
+
+            track = Track(
+                slug=_unique_slug(db, Track, f"exam-{blueprint.exam_name}"),
+                title=f"Exam Course: {blueprint.exam_name}",
+                priority_weight=10,
+                phase=4,
+                target_completion_week=max(1, min(52, job.target_weeks)),
+                description=f"{blueprint.pattern_summary} ({blueprint.marking_scheme})",
+            )
+            db.add(track)
+            db.flush()
+            job.track_id = track.id
+
+            created_nodes: list[ConceptNode] = []
+            for idx, mod in enumerate(blueprint.roadmap_modules):
+                node = ConceptNode(
+                    track_id=track.id,
+                    slug=_unique_slug(db, ConceptNode, f"{blueprint.exam_name}-{mod.title}"),
+                    title=mod.title,
+                    difficulty=mod.difficulty,
+                    estimated_minutes=mod.estimated_minutes,
+                    mastery_score=0.0,
+                    status="available",
+                    is_critical_path=True,
+                )
+                db.add(node)
+                db.flush()
+                created_nodes.append(node)
+
+            for idx, mod in enumerate(blueprint.roadmap_modules):
+                prereqs = [p for p in mod.prerequisite_indices if 0 <= p < idx]
+                if not prereqs and idx > 0:
+                    prereqs = [idx - 1]
+                for p_idx in prereqs[:2]:
+                    db.add(
+                        ConceptEdge(
+                            prerequisite_id=created_nodes[p_idx].id,
+                            dependent_id=created_nodes[idx].id,
+                            relation_type="hard_prereq",
+                        )
+                    )
+
+            job.total_concepts = len(created_nodes)
+            job.completed_concepts = 0
+            job.created_concept_ids_json = json.dumps([n.id for n in created_nodes])
+            job.status = "generating_lessons"
+            job.progress_pct = 35
+            job.current_stage_message = f"Roadmap ready! Generating {len(created_nodes)} deep Video/Audio/Text lessons..."
+            db.commit()
+            db.refresh(job)
+            return job
+
+        # Step B: Generate next missing ConceptNode lesson
+        concept_ids: list[int] = json.loads(job.created_concept_ids_json or "[]")
+        ready_ids = set(
+            db.scalars(
+                select(LessonArtifact.concept_id).where(LessonArtifact.concept_id.in_(concept_ids))
+            ).all()
+        )
+        next_cid = next((cid for cid in concept_ids if cid not in ready_ids), None)
+        if next_cid is not None:
+            node = db.get(ConceptNode, next_cid)
+            syl = json.loads(job.syllabus_json or "{}")
+            exam_ctx = f"Exam: {job.exam_name} ({job.conducting_body}). Pattern: {syl.get('pattern_summary', '')}."
+            if node:
+                get_or_generate_lesson(
+                    db=db,
+                    concept_id=node.id,
+                    force_refresh=True,
+                    use_live_web=job.use_live_web,
+                    exam_context=exam_ctx,
+                )
+            done_count = len(ready_ids) + 1
+            total = max(1, len(concept_ids))
+            job.completed_concepts = done_count
+            job.progress_pct = 35 + int((done_count / total) * 60)
+            if done_count >= total:
+                job.status = "completed"
+                job.progress_pct = 100
+                job.completed_at = datetime.now(timezone.utc)
+                job.current_stage_message = (
+                    f"Course ready! {total} full Video/Audio/Text lessons + Roadmap built for {job.exam_name}."
+                )
+            else:
+                next_node = db.get(ConceptNode, concept_ids[done_count])
+                job.current_stage_message = (
+                    f"Lesson {done_count}/{total} ready. Next: {next_node.title if next_node else 'Module'}..."
+                )
+            db.commit()
+            db.refresh(job)
+            return job
+
+        job.status = "completed"
+        job.progress_pct = 100
+        job.completed_at = datetime.now(timezone.utc)
+        db.commit()
+        db.refresh(job)
+        return job
+    except Exception as exc:
+        job.status = "failed"
+        job.error_message = str(exc)[:1000]
+        job.current_stage_message = f"Course build error: {str(exc)[:180]}"
+        db.commit()
+        db.refresh(job)
+        return job
 
 
 def serialize_exam_course_job(db: Session, job: ExamCourseJob) -> dict[str, Any]:
@@ -532,6 +702,7 @@ def serialize_exam_course_job(db: Session, job: ExamCourseJob) -> dict[str, Any]
 
     return {
         "id": job.id,
+        "driver": "serverless_step" if os.environ.get("VERCEL") else "background_thread",
         "user_request": job.user_request,
         "exam_name": job.exam_name,
         "conducting_body": job.conducting_body,

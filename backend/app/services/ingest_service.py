@@ -6,7 +6,10 @@ import re
 from typing import Any
 
 import httpx
-import pdfplumber
+try:
+    import pdfplumber
+except ImportError:
+    pdfplumber = None
 from bs4 import BeautifulSoup
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
@@ -43,14 +46,15 @@ SKILL_KEYWORD_CATALOG: list[tuple[str, list[str], str]] = [
 
 def extract_text_from_pdf_bytes(pdf_bytes: bytes) -> str:
     pages_txt: list[str] = []
-    try:
-        with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
-            for page in pdf.pages[:40]:
-                t = page.extract_text() or ""
-                if t.strip():
-                    pages_txt.append(t)
-    except Exception:
-        pass
+    if pdfplumber is not None:
+        try:
+            with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+                for page in pdf.pages[:40]:
+                    t = page.extract_text() or ""
+                    if t.strip():
+                        pages_txt.append(t)
+        except Exception:
+            pass
 
     if not pages_txt:
         reader = PdfReader(io.BytesIO(pdf_bytes))

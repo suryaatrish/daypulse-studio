@@ -11,7 +11,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 MONOREPO_DIR = BACKEND_DIR.parent
-DATA_DIR = Path(os.environ.get("STUDIO_DATA_DIR", str(BACKEND_DIR / "data"))).resolve()
+_default_data_dir = (
+    "/tmp/daypulse_studio_data"
+    if os.environ.get("VERCEL")
+    else str(BACKEND_DIR / "data")
+)
+DATA_DIR = Path(os.environ.get("STUDIO_DATA_DIR", _default_data_dir)).resolve()
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 IST_ZONE = ZoneInfo("Asia/Kolkata")

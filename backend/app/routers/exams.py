@@ -21,6 +21,7 @@ from app.db.models import (
     TrackedExam,
 )
 from app.services.exam_course_service import (
+    advance_exam_course_job_step,
     create_and_start_exam_course_job,
     list_exam_course_jobs,
     serialize_exam_course_job,
@@ -433,6 +434,14 @@ def get_exam_course_jobs(db: Session = Depends(get_db)) -> dict[str, Any]:
 @router.get("/course-jobs/{job_id}")
 def get_exam_course_job(job_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
     job = db.get(ExamCourseJob, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Exam course job not found")
+    return {"job": serialize_exam_course_job(db, job)}
+
+
+@router.post("/course-jobs/{job_id}/advance")
+def advance_exam_course_job(job_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    job = advance_exam_course_job_step(db, job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Exam course job not found")
     return {"job": serialize_exam_course_job(db, job)}

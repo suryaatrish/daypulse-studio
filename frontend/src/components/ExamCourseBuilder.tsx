@@ -28,6 +28,7 @@ export interface CourseConceptPreview {
 
 export interface ExamCourseJobItem {
   id: number;
+  driver?: "serverless_step" | "background_thread";
   user_request: string;
   exam_name: string;
   conducting_body: string;
@@ -143,11 +144,46 @@ export default function ExamCourseBuilder({
 
   const hasActiveJob = jobs.some((j) => j.status !== "completed" && j.status !== "failed");
 
+  const activeServerlessJob = jobs.find(
+    (j) =>
+      j.driver === "serverless_step" &&
+      j.status !== "completed" &&
+      j.status !== "failed"
+  );
+
   useEffect(() => {
     if (!hasActiveJob) return;
+    if (activeServerlessJob) {
+      let cancelled = false;
+      const runStep = async () => {
+        try {
+          const res = await apiFetch<{ job: ExamCourseJobItem }>(
+            `/api/exams/course-jobs/${activeServerlessJob.id}/advance`,
+            { method: "POST" }
+          );
+          if (!cancelled && res.job) {
+            if (res.job.status === "completed") {
+              fireInstantNotification(
+                `Course Ready: ${res.job.exam_name}`,
+                `${res.job.completed_concepts} full Video/Audio/Text lessons + Roadmap DAG are ready to study!`
+              ).catch(() => {});
+              onCourseUpdated?.();
+            }
+            setJobs((prev) => prev.map((p) => (p.id === res.job.id ? res.job : p)));
+          }
+        } catch {
+          // retry on next tick
+        }
+      };
+      const t = setTimeout(runStep, 600);
+      return () => {
+        cancelled = true;
+        clearTimeout(t);
+      };
+    }
     const iv = setInterval(fetchJobs, 3500);
     return () => clearInterval(iv);
-  }, [hasActiveJob, fetchJobs]);
+  }, [hasActiveJob, activeServerlessJob, fetchJobs, onCourseUpdated]);
 
   const handleStartCourse = async (e: React.FormEvent) => {
     e.preventDefault();
