@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Bell, Briefcase, CheckCircle2, Clock, GraduationCap, Loader2, Sparkles, X } from "lucide-react";
 import {
@@ -20,8 +21,10 @@ export default function NotificationBell() {
   const [rules, setRules] = useState<NotificationRule[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [permStatus, setPermStatus] = useState<string>("");
+  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
+    setMounted(true);
     setRules(loadNotificationRules());
     scheduleAllNativeNotifications(loadNotificationRules()).catch(() => {});
 
@@ -97,19 +100,23 @@ export default function NotificationBell() {
         )}
       </button>
 
-      {open && (
-        <div
-          className="fixed inset-0 z-50 flex justify-end bg-black/55 backdrop-blur-[2px]"
-          onClick={() => setOpen(false)}
-        >
+      {open &&
+        mounted &&
+        createPortal(
           <div
-            className="w-full max-w-md h-full border-l p-5 flex flex-col gap-4 overflow-y-auto"
-            style={{
-              backgroundColor: "var(--bg-surface)",
-              borderColor: "var(--border-strong)",
-            }}
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[90] flex justify-end bg-black/60 backdrop-blur-[2px]"
+            onClick={() => setOpen(false)}
           >
+            <div
+              className="w-full max-w-md h-[100dvh] border-l p-5 flex flex-col gap-4 overflow-y-auto shadow-2xl"
+              style={{
+                backgroundColor: "var(--bg-surface)",
+                borderColor: "var(--border-strong)",
+                paddingTop: "max(1.25rem, env(safe-area-inset-top))",
+                paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))",
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="font-serif text-lg font-semibold" style={{ color: "var(--ink-primary)" }}>
@@ -255,8 +262,9 @@ export default function NotificationBell() {
               </div>
             </div>
           </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </>
   );
 }

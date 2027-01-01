@@ -4,4 +4,12 @@
     <string name="title_activity_main">DayPulse Studio</string>
     <string name="package_name">local.surya.daypulse</string>
     <string name="custom_url_scheme">local.surya.daypulse</string>
+    <string name="shortcut_water_short">+500 ml Water</string>
+    <string name="shortcut_water_long">Log +500 ml Water Now</string>
+    <string name="shortcut_fuel_short">Smart Log Meal</string>
+    <string name="shortcut_fuel_long">Voice / Photo / Smart Meal Log</string>
+    <string name="shortcut_calendar_short">Calendar Journal</string>
+    <string name="shortcut_calendar_long">Open Activity Rings Calendar</string>
+    <string name="shortcut_courses_short">Course Studio</string>
+    <string name="shortcut_courses_long">Open Course Maker &amp; Video Studio</string>
 </resources>

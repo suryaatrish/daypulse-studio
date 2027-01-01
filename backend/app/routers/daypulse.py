@@ -1,16 +1,20 @@
 from __future__ import annotations
 
+import base64
 import json
 import socket
 import subprocess
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
+from google import genai
+from google.genai import types
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.config import now_ist
 from app.db.database import get_db
+from app.services.llm_service import resolve_api_config
 from app.db.models import (
     CareerOpportunity,
     ConceptNode,
@@ -280,3 +284,70 @@ def get_studio_alerts(db: Session = Depends(get_db)) -> dict[str, Any]:
         "generatedAt": now_ist().isoformat(),
         "alerts": alerts,
     }
+
+
+class MealPhotoRequest(BaseModel):
+    imageBase64: str = Field(..., min_length=50)
+    mimeType: str = Field(default="image/jpeg")
+    mealSlot: str = Field(default="lunch")
+
+
+class MealPhotoParsedLLM(BaseModel):
+    description: str = Field(..., min_length=5)
+    items: list[str] = Field(default_factory=list)
+    rotis: float = Field(default=0, ge=0, le=12)
+    riceKatori: float = Field(default=0, ge=0, le=8)
+    dalKatori: float = Field(default=0, ge=0, le=8)
+    sabziKatori: float = Field(default=0, ge=0, le=6)
+    saladFirst: bool = False
+    skippedFried: bool = True
+    skippedSweet: bool = True
+    estKcal: int = Field(default=450, ge=30, le=3000)
+    estProteinG: int = Field(default=16, ge=0, le=180)
+
+
+@router.post("/analyze-meal-photo")
+def analyze_meal_photo(
+    payload: MealPhotoRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    cfg = resolve_api_config(db)
+    if not cfg["api_key_configured"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Add your GEMINI_API_KEY in Settings to analyze plate photos with Gemini Vision (voice & text Smart Fill work offline anytime).",
+        )
+
+    raw_b64 = payload.imageBase64.split(",")[-1].strip()
+    try:
+        img_bytes = base64.b64decode(raw_b64)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid base64 image: {exc}")
+
+    client = genai.Client(api_key=cfg["api_key"])
+    prompt = (
+        f"You are an Indian hostel/home meal nutrition estimator analyzing a {payload.mealSlot} plate photo. "
+        "Identify all visible food items (rotis/parathas, rice katoris, dal/chana/rajma katoris, sabzi/paneer/curd, salad, fried items, sweets). "
+        "Estimate realistic portions in 0.5 increments (rotis, riceKatori, dalKatori, sabziKatori), "
+        "set saladFirst=true if raw salad/cucumber/onion/fruit is visibly present, "
+        "skippedFried=false if deep-fried items (bhature, samosa, pakoda, fryums, vada) are visible, "
+        "skippedSweet=false if dessert/sweet (gulab jamun, jalebi, kheer, halwa) is visible, "
+        "and provide realistic approximate estKcal & estProteinG plus a concise 1-sentence description."
+    )
+    try:
+        resp = client.models.generate_content(
+            model=cfg["fast_model"],
+            contents=[
+                types.Part.from_bytes(data=img_bytes, mime_type=payload.mimeType or "image/jpeg"),
+                prompt,
+            ],
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=MealPhotoParsedLLM,
+                temperature=0.2,
+            ),
+        )
+        parsed = MealPhotoParsedLLM.model_validate_json((resp.text or "").strip())
+        return {**parsed.model_dump(), "source": cfg["fast_model"]}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Gemini Vision analysis failed: {exc}")

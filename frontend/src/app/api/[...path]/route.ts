@@ -7,7 +7,7 @@ function corsHeaders(req: NextRequest): Headers {
   const h = new Headers();
   h.set("access-control-allow-origin", origin);
   h.set("access-control-allow-methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-  h.set("access-control-allow-headers", "Content-Type, Authorization, Accept");
+  h.set("access-control-allow-headers", "Content-Type, Authorization, Accept, X-Studio-Passcode");
   h.set("access-control-allow-credentials", "true");
   h.set("vary", "Origin");
   return h;
@@ -32,6 +32,8 @@ async function proxyRequest(
   if (contentType) headers.set("content-type", contentType);
   const accept = req.headers.get("accept");
   if (accept) headers.set("accept", accept);
+  const passcode = req.headers.get("x-studio-passcode");
+  if (passcode) headers.set("x-studio-passcode", passcode);
 
   const method = req.method;
   const init: RequestInit = {

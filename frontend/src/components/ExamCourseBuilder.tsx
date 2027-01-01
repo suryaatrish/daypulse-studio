@@ -5,7 +5,9 @@ import Link from "next/link";
 import {
   BookOpen,
   CheckCircle2,
+  CloudOff,
   Compass,
+  Download,
   Film,
   Globe,
   Loader2,
@@ -16,6 +18,11 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { fireInstantNotification } from "@/lib/daypulse/notifications";
+import {
+  listOfflineConcepts,
+  saveCourseOffline,
+} from "@/lib/daypulse/offlineCourses";
+import type { OfflineLessonRecord } from "@/lib/daypulse/db";
 import {
   loadLocalLearningPrefs,
   type UserLearningPreferences,
@@ -160,7 +167,14 @@ export default function ExamCourseBuilder({
   const [submitting, setSubmitting] = useState(false);
   const [bannerMsg, setBannerMsg] = useState<string>("");
   const [jobs, setJobs] = useState<ExamCourseJobItem[]>([]);
+  const [offlineLessons, setOfflineLessons] = useState<OfflineLessonRecord[]>([]);
+  const [savingCourseId, setSavingCourseId] = useState<number | null>(null);
+  const [saveOfflineMsg, setSaveOfflineMsg] = useState<Record<number, string>>({});
   const prevStatusMapRef = useRef<Record<number, string>>({});
+
+  const refreshOfflineList = useCallback(() => {
+    listOfflineConcepts().then(setOfflineLessons).catch(() => {});
+  }, []);
 
   const fetchJobs = useCallback(async () => {
     try {
@@ -190,6 +204,7 @@ export default function ExamCourseBuilder({
 
   useEffect(() => {
     fetchJobs();
+    refreshOfflineList();
     setSavedPrefs(loadLocalLearningPrefs());
     const onPrefsUpdate = () => setSavedPrefs(loadLocalLearningPrefs());
     window.addEventListener("dp-learning-prefs-updated", onPrefsUpdate);
@@ -607,7 +622,34 @@ export default function ExamCourseBuilder({
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {job.concepts.some((c) => c.has_lesson) && (
+                        <button
+                          type="button"
+                          disabled={savingCourseId === job.id}
+                          onClick={async () => {
+                            const readyIds = job.concepts.filter((c) => c.has_lesson).map((c) => c.id);
+                            setSavingCourseId(job.id);
+                            setSaveOfflineMsg((m) => ({ ...m, [job.id]: `Saving 0/${readyIds.length}...` }));
+                            const count = await saveCourseOffline(readyIds, (done, total) => {
+                              setSaveOfflineMsg((m) => ({ ...m, [job.id]: `Saving ${done}/${total}...` }));
+                            });
+                            setSaveOfflineMsg((m) => ({ ...m, [job.id]: `Saved ${count}/${readyIds.length} offline ✓` }));
+                            setSavingCourseId(null);
+                            refreshOfflineList();
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-60"
+                          style={{
+                            backgroundColor: "var(--bg-surface)",
+                            borderColor: "var(--accent-sage)",
+                            color: "var(--accent-sage)",
+                          }}
+                          title="Save every lesson & Interactive Video Mode data into IndexedDB for offline study"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          {saveOfflineMsg[job.id] || "Save Course Offline"}
+                        </button>
+                      )}
                       {job.track_id && (
                         <Link
                           href="/roadmap"
@@ -778,6 +820,33 @@ export default function ExamCourseBuilder({
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {/* Offline Saved Lessons Strip (Works on Trains / Zero Signal) */}
+      {offlineLessons.length > 0 && (
+        <div className="space-y-2 pt-3 border-t" style={{ borderColor: "var(--border-hairline)" }}>
+          <div className="text-[11px] font-mono font-bold uppercase tracking-wider flex items-center gap-1.5" style={{ color: "var(--accent-sage)" }}>
+            <CloudOff className="w-3.5 h-3.5" />
+            Saved Offline on This Device ({offlineLessons.length} Lessons — Zero Signal Ready)
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {offlineLessons.slice(0, 10).map((ol) => (
+              <Link
+                key={ol.conceptId}
+                href={`/learn/${ol.conceptId}?mode=av`}
+                className="px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition hover:opacity-85"
+                style={{
+                  backgroundColor: "var(--bg-surface-alt)",
+                  borderColor: "var(--border-hairline)",
+                  color: "var(--ink-primary)",
+                }}
+              >
+                <Film className="w-3 h-3" style={{ color: "var(--accent-terracotta)" }} />
+                <span className="max-w-[200px] truncate">{ol.title}</span>
+              </Link>
+            ))}
           </div>
         </div>
       )}

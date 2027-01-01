@@ -1,13 +1,21 @@
 from __future__ import annotations
 
+import hmac
+import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
-from app.config import now_ist, settings
+from app.config import deobfuscate_secret, now_ist, settings
 from app.db.database import Base, SessionLocal, engine
+from app.db.models import AppSetting
 from app.db.seed import seed_database
+from app.services.cloud_snapshot import (
+    backup_sqlite_to_blob,
+    restore_sqlite_from_blob_if_present,
+)
 from app.routers import (
     arena,
     assessment,
@@ -24,8 +32,23 @@ from app.routers import (
 )
 
 
+def _get_configured_passcode() -> str:
+    env_code = (os.environ.get("STUDIO_PASSCODE") or "").strip()
+    if env_code:
+        return env_code
+    db = SessionLocal()
+    try:
+        row = db.get(AppSetting, "studio_passcode")
+        return deobfuscate_secret(row.value).strip() if row and row.value else ""
+    except Exception:
+        return ""
+    finally:
+        db.close()
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    restore_sqlite_from_blob_if_present()
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
@@ -58,6 +81,34 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+PUBLIC_API_PATHS = {"/api/health", "/api/auth/status", "/api/auth/verify"}
+
+
+@app.middleware("http")
+async def passcode_and_cloud_persistence_middleware(request: Request, call_next):
+    path = request.url.path
+    if request.method != "OPTIONS" and path.startswith("/api/") and path not in PUBLIC_API_PATHS:
+        active_code = _get_configured_passcode()
+        if active_code:
+            provided = (request.headers.get("x-studio-passcode") or "").strip()
+            if not provided or not hmac.compare_digest(provided, active_code):
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "Personal passcode required to access this workspace.", "auth_required": True},
+                )
+
+    response = await call_next(request)
+
+    if (
+        request.method in ("POST", "PUT", "PATCH", "DELETE")
+        and path.startswith("/api/")
+        and response.status_code < 400
+        and os.environ.get("BLOB_READ_WRITE_TOKEN")
+    ):
+        backup_sqlite_to_blob()
+
+    return response
 
 app.include_router(profile.router)
 app.include_router(copilot.router)

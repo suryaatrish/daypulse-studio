@@ -28,6 +28,7 @@ import SessionTimerBar from "@/components/SessionTimerBar";
 import TutorChatSidebar from "@/components/TutorChatSidebar";
 import CommandPalette from "@/components/CommandPalette";
 import LearningPreferencesModal from "@/components/LearningPreferencesModal";
+import PasscodeLockGate from "@/components/PasscodeLockGate";
 import NotificationBell from "@/components/daypulse/NotificationBell";
 import { useVisualViewportFix } from "@/lib/useVisualViewportFix";
 
@@ -545,6 +546,9 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       )}
+
+      {/* Personal Passcode Unlock Overlay (when cloud lock is active) */}
+      <PasscodeLockGate />
 
       {/* Always-On Global Goals, Skills, Exams & Job Preferences Drawer */}
       <LearningPreferencesModal open={prefsOpen} onClose={() => setPrefsOpen(false)} />

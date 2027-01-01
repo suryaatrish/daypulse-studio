@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertCircle,
   BookOpen,
@@ -10,15 +11,19 @@ import {
   ChevronRight,
   Clock,
   Coffee,
+  Copy,
   Droplets,
   Dumbbell,
+  FileText,
   Gamepad2,
   Moon,
+  Printer,
   Scale,
   TrendingUp,
   Utensils,
+  X,
 } from "lucide-react";
-import { formatFriendlyDate, getTodayIso } from "@/lib/daypulse/date";
+import { formatFriendlyDate, getTodayIso, shiftIsoDate } from "@/lib/daypulse/date";
 import { computeMessDisciplineScore, getDailyNutritionTotals } from "@/lib/daypulse/nutrition";
 import { formatSleepDuration } from "@/lib/daypulse/sleep";
 import type {
@@ -355,6 +360,8 @@ export default function CalendarJournalTab({
     const [y, m] = selectedDate.split("-").map(Number);
     return { year: y || 2027, month: (m || 1) - 1 };
   });
+  const [digestOpen, setDigestOpen] = useState<boolean>(false);
+  const [digestCopied, setDigestCopied] = useState<boolean>(false);
 
   const logMap = useMemo(() => new Map(logs.map((l) => [l.date, l])), [logs]);
   const workoutMap = useMemo(() => new Map(workouts.map((w) => [w.date, w])), [workouts]);
@@ -699,9 +706,117 @@ export default function CalendarJournalTab({
 
   const todayIso = getTodayIso();
 
+  // Compute 7-day rolling Weekly Progress Digest ending on selectedDate
+  const weeklyDigest = useMemo(() => {
+    const dates: string[] = [];
+    for (let i = 6; i >= 0; i--) {
+      dates.push(shiftIsoDate(selectedDate, -i));
+    }
+    let activeCount = 0;
+    let sumMove = 0;
+    let sumFuel = 0;
+    let sumRec = 0;
+    let sumPulse = 0;
+    let sumSteps = 0;
+    let stepDays = 0;
+    let sumSleep = 0;
+    let sleepDays = 0;
+    let sumWater = 0;
+    let sumProtein = 0;
+    let sumStudyMin = 0;
+    let totalWorkoutSets = 0;
+    const allPos: string[] = [];
+    const allNeg: string[] = [];
+    const weights: Array<{ date: string; kg: number }> = [];
+
+    for (const d of dates) {
+      const l = logMap.get(d);
+      const w = workoutMap.get(d);
+      const b = bioMap.get(d);
+      if (b?.weightKg != null) weights.push({ date: d, kg: b.weightKg });
+      const ev = evaluateDay(l, w, settings);
+      if (ev.hasData && l) {
+        activeCount += 1;
+        sumMove += ev.movePct;
+        sumFuel += ev.fuelPct;
+        sumRec += ev.recoverPct;
+        sumPulse += ev.pulseScore;
+        if (l.steps > 0) {
+          sumSteps += l.steps;
+          stepDays += 1;
+        }
+        if (l.sleep.durationMin > 0) {
+          sumSleep += l.sleep.durationMin;
+          sleepDays += 1;
+        }
+        sumWater += l.waterMl;
+        sumProtein += ev.proteinG;
+        sumStudyMin += l.work.studyMinutes;
+        totalWorkoutSets += ev.completedSets;
+        allPos.push(...ev.positives);
+        allNeg.push(...ev.watchouts);
+      }
+    }
+
+    const weightDelta =
+      weights.length >= 2
+        ? Number((weights[weights.length - 1].kg - weights[0].kg).toFixed(1))
+        : null;
+
+    return {
+      startDate: dates[0],
+      endDate: dates[dates.length - 1],
+      activeCount,
+      avgMove: activeCount ? Math.round(sumMove / activeCount) : 0,
+      avgFuel: activeCount ? Math.round(sumFuel / activeCount) : 0,
+      avgRec: activeCount ? Math.round(sumRec / activeCount) : 0,
+      avgPulse: activeCount ? Math.round(sumPulse / activeCount) : 0,
+      avgSteps: stepDays ? Math.round(sumSteps / stepDays) : 0,
+      avgSleepMin: sleepDays ? Math.round(sumSleep / sleepDays) : 0,
+      avgWaterMl: activeCount ? Math.round(sumWater / activeCount) : 0,
+      avgProteinG: activeCount ? Math.round(sumProtein / activeCount) : 0,
+      totalStudyMin: sumStudyMin,
+      totalWorkoutSets,
+      latestWeightKg: weights.length ? weights[weights.length - 1].kg : null,
+      weightDelta,
+      topWins: allPos.slice(0, 6),
+      topWatchouts: allNeg.slice(0, 6),
+    };
+  }, [selectedDate, logMap, workoutMap, bioMap, settings]);
+
+  const copyWeeklyMarkdown = async () => {
+    const md = [
+      `# DayPulse Weekly Progress Digest (${weeklyDigest.startDate} → ${weeklyDigest.endDate})`,
+      `- **Weekly Pulse Score:** ${weeklyDigest.avgPulse}/100 (Move ${weeklyDigest.avgMove}% · Fuel ${weeklyDigest.avgFuel}% · Recovery ${weeklyDigest.avgRec}%)`,
+      `- **Active Days:** ${weeklyDigest.activeCount}/7`,
+      `- **Avg Steps:** ${weeklyDigest.avgSteps.toLocaleString()} | **Avg Sleep:** ${weeklyDigest.avgSleepMin ? formatSleepDuration(weeklyDigest.avgSleepMin) : "—"}`,
+      `- **Avg Hydration:** ${weeklyDigest.avgWaterMl.toLocaleString()} ml | **Avg Protein:** ~${weeklyDigest.avgProteinG} g`,
+      `- **Study Time:** ${weeklyDigest.totalStudyMin} min | **Strength Sets:** ${weeklyDigest.totalWorkoutSets}`,
+      weeklyDigest.latestWeightKg != null
+        ? `- **Weight:** ${weeklyDigest.latestWeightKg} kg${weeklyDigest.weightDelta != null ? ` (${weeklyDigest.weightDelta > 0 ? "+" : ""}${weeklyDigest.weightDelta} kg)` : ""}`
+        : "",
+      "",
+      "## Top Wins",
+      ...(weeklyDigest.topWins.length ? weeklyDigest.topWins.map((w) => `- ✓ ${w}`) : ["- Log entries to surface wins"]),
+      "",
+      "## Watchouts & Focus Next Week",
+      ...(weeklyDigest.topWatchouts.length ? weeklyDigest.topWatchouts.map((w) => `- • ${w}`) : ["- Zero friction flags this week"]),
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    try {
+      await navigator.clipboard.writeText(md);
+      setDigestCopied(true);
+      setTimeout(() => setDigestCopied(false), 2500);
+    } catch {
+      // ignore
+    }
+  };
+
   return (
     <div className="space-y-5">
-      {/* Header & Ring Legend */}
+      {/* Header & Ring Legend + Weekly Digest PDF Button */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div
@@ -716,26 +831,38 @@ export default function CalendarJournalTab({
           </h2>
         </div>
 
-        {/* Concentric Ring Key */}
-        <div
-          className="flex flex-wrap items-center gap-3 px-3 py-2 rounded-xl border text-xs"
-          style={{
-            backgroundColor: "var(--bg-surface)",
-            borderColor: "var(--border-hairline)",
-          }}
-        >
-          <span className="inline-flex items-center gap-1.5 font-medium">
-            <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: "var(--accent-sage)" }} />
-            Outer: Move
-          </span>
-          <span className="inline-flex items-center gap-1.5 font-medium">
-            <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: "var(--accent-cobalt)" }} />
-            Mid: Fuel &amp; Water
-          </span>
-          <span className="inline-flex items-center gap-1.5 font-medium">
-            <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: "var(--accent-terracotta)" }} />
-            Inner: Sleep &amp; Recovery
-          </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setDigestOpen(true)}
+            className="min-h-[38px] px-3.5 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 shadow-sm transition hover:opacity-90"
+            style={{ backgroundColor: "var(--accent-terracotta)" }}
+          >
+            <FileText className="w-3.5 h-3.5" />
+            Weekly Digest / Print PDF
+          </button>
+
+          {/* Concentric Ring Key */}
+          <div
+            className="flex flex-wrap items-center gap-3 px-3 py-2 rounded-xl border text-xs"
+            style={{
+              backgroundColor: "var(--bg-surface)",
+              borderColor: "var(--border-hairline)",
+            }}
+          >
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: "var(--accent-sage)" }} />
+              Outer: Move
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: "var(--accent-cobalt)" }} />
+              Mid: Fuel &amp; Water
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: "var(--accent-terracotta)" }} />
+              Inner: Sleep &amp; Recovery
+            </span>
+          </div>
         </div>
       </div>
 
@@ -1166,6 +1293,135 @@ export default function CalendarJournalTab({
           </div>
         </div>
       </div>
+
+      {/* Printable / Shareable 7-Day Weekly Digest Scorecard Modal */}
+      {digestOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm print:bg-white print:p-0 print:static"
+            onClick={() => setDigestOpen(false)}
+          >
+            <div
+              className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-2xl border p-6 space-y-5 shadow-2xl print:max-h-none print:border-none print:shadow-none"
+              style={{
+                backgroundColor: "var(--bg-surface)",
+                borderColor: "var(--border-strong)",
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <ConcentricFitRings
+                    movePct={weeklyDigest.avgMove}
+                    fuelPct={weeklyDigest.avgFuel}
+                    recoverPct={weeklyDigest.avgRec}
+                    size={58}
+                  />
+                  <div>
+                    <div className="text-[11px] font-mono uppercase font-bold" style={{ color: "var(--accent-terracotta)" }}>
+                      7-Day Progress Digest Scorecard
+                    </div>
+                    <h3 className="font-serif text-xl font-semibold" style={{ color: "var(--ink-primary)" }}>
+                      {formatFriendlyDate(weeklyDigest.startDate)} → {formatFriendlyDate(weeklyDigest.endDate)}
+                    </h3>
+                    <div className="text-xs font-mono" style={{ color: "var(--ink-muted)" }}>
+                      Weekly Pulse: {weeklyDigest.avgPulse}/100 · {weeklyDigest.activeCount}/7 Active Days
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 print:hidden">
+                  <button
+                    type="button"
+                    onClick={copyWeeklyMarkdown}
+                    className="px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1"
+                    style={{
+                      backgroundColor: "var(--bg-surface-alt)",
+                      borderColor: "var(--border-hairline)",
+                      color: "var(--ink-primary)",
+                    }}
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    {digestCopied ? "Copied ✓" : "Copy Summary"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold text-white inline-flex items-center gap-1"
+                    style={{ backgroundColor: "var(--accent-terracotta)" }}
+                  >
+                    <Printer className="w-3.5 h-3.5" /> Print / Save PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDigestOpen(false)}
+                    className="p-1.5 rounded-lg border"
+                    style={{ borderColor: "var(--border-hairline)", color: "var(--ink-muted)" }}
+                    aria-label="Close digest"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {[
+                  { label: "Avg Steps", val: weeklyDigest.avgSteps ? weeklyDigest.avgSteps.toLocaleString() : "—", sub: `Move Ring ${weeklyDigest.avgMove}%`, col: "var(--accent-sage)" },
+                  { label: "Avg Sleep", val: weeklyDigest.avgSleepMin ? formatSleepDuration(weeklyDigest.avgSleepMin) : "—", sub: `Recovery Ring ${weeklyDigest.avgRec}%`, col: "var(--accent-cobalt)" },
+                  { label: "Avg Hydration", val: `${weeklyDigest.avgWaterMl.toLocaleString()} ml`, sub: `Fuel Ring ${weeklyDigest.avgFuel}%`, col: "var(--accent-cerulean)" },
+                  { label: "Avg Protein", val: `~${weeklyDigest.avgProteinG} g/d`, sub: `Goal ${settings.targets.proteinMinG}–${settings.targets.proteinMaxG}g`, col: "var(--accent-terracotta)" },
+                  { label: "Study & Workouts", val: `${weeklyDigest.totalStudyMin}m · ${weeklyDigest.totalWorkoutSets} sets`, sub: "7-day cumulative", col: "var(--accent-plum)" },
+                  {
+                    label: "Body Check-In",
+                    val: weeklyDigest.latestWeightKg != null ? `${weeklyDigest.latestWeightKg} kg` : "—",
+                    sub: weeklyDigest.weightDelta != null ? `7d delta: ${weeklyDigest.weightDelta > 0 ? "+" : ""}${weeklyDigest.weightDelta} kg` : `Goal: ${settings.weightMilestoneKg} kg`,
+                    col: "var(--accent-ochre)",
+                  },
+                ].map((kpi) => (
+                  <div
+                    key={kpi.label}
+                    className="rounded-xl border p-3 space-y-0.5"
+                    style={{ backgroundColor: "var(--bg-surface-alt)", borderColor: "var(--border-hairline)" }}
+                  >
+                    <div className="text-[10px] font-mono uppercase" style={{ color: "var(--ink-muted)" }}>{kpi.label}</div>
+                    <div className="font-mono font-bold text-base" style={{ color: kpi.col }}>{kpi.val}</div>
+                    <div className="text-[10px]" style={{ color: "var(--ink-muted)" }}>{kpi.sub}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="rounded-xl border p-3.5 space-y-2" style={{ backgroundColor: "var(--accent-sage-soft)", borderColor: "var(--accent-sage)" }}>
+                  <div className="text-xs font-bold uppercase" style={{ color: "var(--accent-sage)" }}>
+                    Top Weekly Wins ({weeklyDigest.topWins.length})
+                  </div>
+                  <ul className="space-y-1 text-xs" style={{ color: "var(--ink-primary)" }}>
+                    {weeklyDigest.topWins.length ? (
+                      weeklyDigest.topWins.map((w, i) => <li key={i}>✓ {w}</li>)
+                    ) : (
+                      <li style={{ color: "var(--ink-muted)" }}>Log daily entries to populate your weekly wins.</li>
+                    )}
+                  </ul>
+                </div>
+
+                <div className="rounded-xl border p-3.5 space-y-2" style={{ backgroundColor: "var(--accent-ochre-soft)", borderColor: "var(--accent-ochre)" }}>
+                  <div className="text-xs font-bold uppercase" style={{ color: "var(--accent-ochre)" }}>
+                    Watchouts &amp; Next-Week Focus ({weeklyDigest.topWatchouts.length})
+                  </div>
+                  <ul className="space-y-1 text-xs" style={{ color: "var(--ink-primary)" }}>
+                    {weeklyDigest.topWatchouts.length ? (
+                      weeklyDigest.topWatchouts.map((w, i) => <li key={i}>• {w}</li>)
+                    ) : (
+                      <li style={{ color: "var(--ink-muted)" }}>Zero watchout flags recorded over this 7-day window.</li>
+                    )}
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

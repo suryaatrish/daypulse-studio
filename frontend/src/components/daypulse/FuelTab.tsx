@@ -1,21 +1,26 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
+  Camera,
   Check,
   Coffee,
   Droplets,
   Info,
+  Loader2,
+  Mic,
   Pencil,
   Plus,
   RotateCcw,
   Sparkles,
+  Square,
   Trash2,
   Utensils,
 } from "lucide-react";
 import ProgressRing from "./ProgressRing";
 import RangeSlider from "./RangeSlider";
+import { apiFetch } from "@/lib/api";
 import { getCurrentTimeHHmm, getWeekdayKey } from "@/lib/daypulse/date";
 import { createEmptyMeal, ROOM_FUEL_CHIPS, SICK_DIET_MEALS } from "@/lib/daypulse/defaults";
 import { parseCustomFoodText } from "@/lib/daypulse/foodParser";
@@ -57,6 +62,198 @@ export default function FuelTab({
   const [customDish, setCustomDish] = useState<string>("");
   const [smartFoodText, setSmartFoodText] = useState<string>("");
   const [smartFoodStatus, setSmartFoodStatus] = useState<string>("");
+  const [voiceListening, setVoiceListening] = useState<boolean>(false);
+  const [analyzingPhoto, setAnalyzingPhoto] = useState<boolean>(false);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const speechRecRef = useRef<{ stop: () => void } | null>(null);
+
+  const applySmartFoodText = (rawText: string) => {
+    if (!rawText.trim()) return;
+    const parsed = parseCustomFoodText(
+      rawText,
+      log.meals.lunch.loggedTime,
+      log.meals.dinner.loggedTime
+    );
+    onPatch((cur) => {
+      const prevMeal = cur.meals[activeSlot];
+      const hasMealUpdates =
+        Object.keys(parsed.mealPatch).length > 0 || parsed.extraItems.length > 0;
+      let nextMeals = cur.meals;
+      if (hasMealUpdates) {
+        const mergedMeal: MealLog = {
+          ...prevMeal,
+          ...parsed.mealPatch,
+          items: Array.from(
+            new Set([
+              ...(prevMeal.items.length ? prevMeal.items : mealSpec.items),
+              ...parsed.extraItems,
+            ])
+          ),
+          logged: true,
+        };
+        const macros = estimateMealMacros(
+          mergedMeal,
+          activeSlot,
+          mealSpec.tag,
+          settings.portionLookup
+        );
+        nextMeals = {
+          ...cur.meals,
+          [activeSlot]: {
+            ...mergedMeal,
+            estKcal: macros.estKcal,
+            estProteinG: macros.estProteinG,
+          },
+        };
+      }
+      return {
+        ...cur,
+        meals: nextMeals,
+        snacks: [...cur.snacks, ...parsed.snacks],
+        drinks: [...cur.drinks, ...parsed.drinks],
+      };
+    });
+    setSmartFoodStatus(parsed.summary);
+    setSmartFoodText("");
+    setTimeout(() => setSmartFoodStatus(""), 6000);
+  };
+
+  const toggleVoiceFoodDictation = () => {
+    if (voiceListening) {
+      speechRecRef.current?.stop();
+      setVoiceListening(false);
+      return;
+    }
+    const w = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        continuous: boolean;
+        onresult: ((ev: { results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        continuous: boolean;
+        onresult: ((ev: { results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+    };
+    const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!SR) {
+      setSmartFoodStatus("Voice dictation not supported in this browser — type or snap a plate photo instead.");
+      return;
+    }
+    const rec = new SR();
+    rec.lang = "en-IN";
+    rec.interimResults = true;
+    rec.continuous = false;
+    let finalSpoken = "";
+    rec.onresult = (ev) => {
+      let combined = "";
+      for (let i = 0; i < ev.results.length; i++) {
+        combined += ev.results[i][0].transcript + " ";
+      }
+      finalSpoken = combined.trim();
+      setSmartFoodText(finalSpoken);
+    };
+    rec.onerror = () => setVoiceListening(false);
+    rec.onend = () => {
+      setVoiceListening(false);
+      if (finalSpoken.trim()) {
+        applySmartFoodText(finalSpoken);
+      }
+    };
+    speechRecRef.current = rec;
+    setVoiceListening(true);
+    rec.start();
+  };
+
+  const handleMealPhotoSelected = async (file: File) => {
+    setAnalyzingPhoto(true);
+    setSmartFoodStatus("Analyzing plate photo with Gemini Vision...");
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("Could not read image"));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error("Invalid image"));
+          img.onload = () => {
+            const maxDim = 960;
+            const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.round(img.width * scale));
+            canvas.height = Math.max(1, Math.round(img.height * scale));
+            const ctx = canvas.getContext("2d");
+            if (!ctx) return reject(new Error("Canvas unavailable"));
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL("image/jpeg", 0.82));
+          };
+          img.src = String(reader.result);
+        };
+        reader.readAsDataURL(file);
+      });
+
+      const res = await apiFetch<{
+        description: string;
+        items: string[];
+        rotis: number;
+        riceKatori: number;
+        dalKatori: number;
+        sabziKatori: number;
+        saladFirst: boolean;
+        skippedFried: boolean;
+        skippedSweet: boolean;
+        estKcal: number;
+        estProteinG: number;
+      }>("/api/daypulse/analyze-meal-photo", {
+        method: "POST",
+        body: JSON.stringify({
+          imageBase64: dataUrl,
+          mimeType: "image/jpeg",
+          mealSlot: activeSlot,
+        }),
+      });
+
+      await onPatch((cur) => {
+        const prevMeal = cur.meals[activeSlot];
+        const nextMeal: MealLog = {
+          ...prevMeal,
+          logged: true,
+          items: res.items.length > 0 ? res.items : prevMeal.items,
+          rotis: Math.round(res.rotis * 2) / 2,
+          riceKatori: Math.round(res.riceKatori * 2) / 2,
+          dalKatori: Math.round(res.dalKatori * 2) / 2,
+          sabziKatori: Math.round(res.sabziKatori * 2) / 2,
+          saladFirst: res.saladFirst,
+          skippedFried: res.skippedFried,
+          skippedSweet: res.skippedSweet,
+          estKcal: res.estKcal,
+          estProteinG: res.estProteinG,
+        };
+        return {
+          ...cur,
+          meals: { ...cur.meals, [activeSlot]: nextMeal },
+        };
+      });
+      setSmartFoodStatus(`Photo logged: ${res.description} (~${res.estKcal} kcal · ~${res.estProteinG}g P)`);
+      setTimeout(() => setSmartFoodStatus(""), 7000);
+    } catch (err) {
+      setSmartFoodStatus(
+        err instanceof Error ? err.message : "Could not analyze plate photo (check internet / Gemini API key)."
+      );
+    } finally {
+      setAnalyzingPhoto(false);
+    }
+  };
 
   // Custom snack builder + inline snack edit
   const [showCustomSnack, setShowCustomSnack] = useState<boolean>(false);
@@ -375,9 +572,10 @@ export default function FuelTab({
         <div className="flex flex-col sm:flex-row gap-2">
           <input
             type="text"
+            name="smart_food_input"
             value={smartFoodText}
             onChange={(e) => setSmartFoodText(e.target.value)}
-            placeholder='e.g. "ate 4 rotis, 2 dal, 1.5 rice, salad first, skipped sweet, 2 boiled eggs & 1 chai less sugar at 5pm"'
+            placeholder='Speak, snap a thali photo, or type: "4 rotis, 2 dal, salad first, 2 eggs & chai at 5pm"'
             className="flex-1 min-h-[44px] rounded-lg border px-3 text-xs"
             style={{
               backgroundColor: "var(--bg-surface-alt)",
@@ -387,113 +585,71 @@ export default function FuelTab({
             onKeyDown={(e) => {
               if (e.key === "Enter" && smartFoodText.trim()) {
                 e.preventDefault();
-                const parsed = parseCustomFoodText(
-                  smartFoodText,
-                  log.meals.lunch.loggedTime,
-                  log.meals.dinner.loggedTime
-                );
-                onPatch((cur) => {
-                  const prevMeal = cur.meals[activeSlot];
-                  const hasMealUpdates =
-                    Object.keys(parsed.mealPatch).length > 0 || parsed.extraItems.length > 0;
-                  let nextMeals = cur.meals;
-                  if (hasMealUpdates) {
-                    const mergedMeal: MealLog = {
-                      ...prevMeal,
-                      ...parsed.mealPatch,
-                      items: Array.from(
-                        new Set([
-                          ...(prevMeal.items.length ? prevMeal.items : mealSpec.items),
-                          ...parsed.extraItems,
-                        ])
-                      ),
-                      logged: true,
-                    };
-                    const macros = estimateMealMacros(
-                      mergedMeal,
-                      activeSlot,
-                      mealSpec.tag,
-                      settings.portionLookup
-                    );
-                    nextMeals = {
-                      ...cur.meals,
-                      [activeSlot]: {
-                        ...mergedMeal,
-                        estKcal: macros.estKcal,
-                        estProteinG: macros.estProteinG,
-                      },
-                    };
-                  }
-                  return {
-                    ...cur,
-                    meals: nextMeals,
-                    snacks: [...cur.snacks, ...parsed.snacks],
-                    drinks: [...cur.drinks, ...parsed.drinks],
-                  };
-                });
-                setSmartFoodStatus(parsed.summary);
-                setSmartFoodText("");
-                setTimeout(() => setSmartFoodStatus(""), 5000);
+                applySmartFoodText(smartFoodText);
               }
             }}
           />
-          <button
-            type="button"
-            onClick={() => {
-              if (!smartFoodText.trim()) return;
-              const parsed = parseCustomFoodText(
-                smartFoodText,
-                log.meals.lunch.loggedTime,
-                log.meals.dinner.loggedTime
-              );
-              onPatch((cur) => {
-                const prevMeal = cur.meals[activeSlot];
-                const hasMealUpdates =
-                  Object.keys(parsed.mealPatch).length > 0 || parsed.extraItems.length > 0;
-                let nextMeals = cur.meals;
-                if (hasMealUpdates) {
-                  const mergedMeal: MealLog = {
-                    ...prevMeal,
-                    ...parsed.mealPatch,
-                    items: Array.from(
-                      new Set([
-                        ...(prevMeal.items.length ? prevMeal.items : mealSpec.items),
-                        ...parsed.extraItems,
-                      ])
-                    ),
-                    logged: true,
-                  };
-                  const macros = estimateMealMacros(
-                    mergedMeal,
-                    activeSlot,
-                    mealSpec.tag,
-                    settings.portionLookup
-                  );
-                  nextMeals = {
-                    ...cur.meals,
-                    [activeSlot]: {
-                      ...mergedMeal,
-                      estKcal: macros.estKcal,
-                      estProteinG: macros.estProteinG,
-                    },
-                  };
-                }
-                return {
-                  ...cur,
-                  meals: nextMeals,
-                  snacks: [...cur.snacks, ...parsed.snacks],
-                  drinks: [...cur.drinks, ...parsed.drinks],
-                };
-              });
-              setSmartFoodStatus(parsed.summary);
-              setSmartFoodText("");
-              setTimeout(() => setSmartFoodStatus(""), 5000);
-            }}
-            className="min-h-[44px] px-4 rounded-lg text-xs font-semibold text-white shrink-0"
-            style={{ backgroundColor: "var(--accent-sage)" }}
-          >
-            Smart Fill
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleVoiceFoodDictation}
+              className="min-h-[44px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition"
+              style={
+                voiceListening
+                  ? {
+                      backgroundColor: "var(--accent-terracotta)",
+                      borderColor: "var(--accent-terracotta)",
+                      color: "#ffffff",
+                    }
+                  : {
+                      backgroundColor: "var(--bg-surface-alt)",
+                      borderColor: "var(--border-hairline)",
+                      color: "var(--ink-primary)",
+                    }
+              }
+              title="Dictate meal by voice (offline speech-to-text)"
+            >
+              {voiceListening ? <Square className="w-3.5 h-3.5 fill-current" /> : <Mic className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{voiceListening ? "Stop" : "Voice"}</span>
+            </button>
+
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) handleMealPhotoSelected(f);
+                e.target.value = "";
+              }}
+            />
+            <button
+              type="button"
+              disabled={analyzingPhoto}
+              onClick={() => photoInputRef.current?.click()}
+              className="min-h-[44px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-50"
+              style={{
+                backgroundColor: "var(--bg-surface-alt)",
+                borderColor: "var(--border-hairline)",
+                color: "var(--ink-primary)",
+              }}
+              title="Snap or upload a plate/thali photo (Gemini Vision)"
+            >
+              {analyzingPhoto ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{analyzingPhoto ? "Scanning..." : "Photo"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => applySmartFoodText(smartFoodText)}
+              className="min-h-[44px] px-4 rounded-lg text-xs font-semibold text-white shrink-0"
+              style={{ backgroundColor: "var(--accent-sage)" }}
+            >
+              Smart Fill
+            </button>
+          </div>
         </div>
         {smartFoodStatus && (
           <div className="text-xs font-medium" style={{ color: "var(--accent-sage)" }}>

@@ -78,6 +78,18 @@ def test_daypulse_sync_merges_by_timestamp():
         alerts = client.get("/api/daypulse/alerts")
         assert alerts.status_code == 200
         assert isinstance(alerts.json().get("alerts"), list)
+
+        # Verify Personal Passcode Lock lifecycle
+        st0 = client.get("/api/auth/status")
+        assert st0.status_code == 200 and st0.json()["locked"] is False
+        set_res = client.put("/api/auth/passcode", json={"current_passcode": "", "new_passcode": "9876"})
+        assert set_res.status_code == 200 and set_res.json()["locked"] is True
+        verify_bad = client.post("/api/auth/verify", json={"passcode": "0000"})
+        assert verify_bad.status_code == 401
+        verify_ok = client.post("/api/auth/verify", json={"passcode": "9876"})
+        assert verify_ok.status_code == 200 and verify_ok.json()["ok"] is True
+        clear_res = client.put("/api/auth/passcode", json={"current_passcode": "9876", "new_passcode": ""})
+        assert clear_res.status_code == 200 and clear_res.json()["locked"] is False
     finally:
         app.dependency_overrides.pop(get_db, None)
         Base.metadata.drop_all(bind=engine)

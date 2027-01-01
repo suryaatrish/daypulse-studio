@@ -1,6 +1,7 @@
-const CACHE_NAME = "daypulse-studio-v1";
+const CACHE_NAME = "daypulse-studio-v1.1";
 const PRECACHE_URLS = [
   "/daypulse",
+  "/daypulse/calendar",
   "/manifest.webmanifest",
   "/icon.svg",
   "/icon-192.png",

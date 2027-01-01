@@ -6,7 +6,9 @@ import { useParams, useRouter } from "next/navigation";
 import {
   BookOpen,
   CheckCircle2,
+  CloudOff,
   Code2,
+  Download,
   ExternalLink,
   FlaskConical,
   GitBranch,
@@ -18,6 +20,8 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { db } from "@/lib/daypulse/db";
+import { getOfflineConcept, removeOfflineConcept } from "@/lib/daypulse/offlineCourses";
 import { useStudio } from "@/lib/context";
 import MathRenderer from "@/components/MathRenderer";
 import MermaidDiagram from "@/components/MermaidDiagram";
@@ -109,6 +113,8 @@ export default function FirstPrinciplesLearnPage() {
   const [bundle, setBundle] = useState<LessonPayload | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [loadedFromOffline, setLoadedFromOffline] = useState<boolean>(false);
+  const [savedOffline, setSavedOffline] = useState<boolean>(false);
   const [tab, setTab] = useState<"derivation" | "examples" | "visual" | "sandbox" | "checks" | "adaptive_mock">(
     "derivation"
   );
@@ -187,6 +193,7 @@ export default function FirstPrinciplesLearnPage() {
     async (forceRefresh = false) => {
       if (forceRefresh) setRefreshing(true);
       else setLoading(true);
+      const cidNum = Number(conceptId);
       try {
         const [mRes, lRes] = await Promise.all([
           apiFetch<ConceptMeta>(`/api/curriculum/concepts/${conceptId}`),
@@ -196,6 +203,9 @@ export default function FirstPrinciplesLearnPage() {
         ]);
         setMeta(mRes);
         setBundle(lRes);
+        setLoadedFromOffline(false);
+        const cached = !Number.isNaN(cidNum) ? await getOfflineConcept(cidNum) : undefined;
+        setSavedOffline(Boolean(cached));
         setSelectedMcqs({});
         setGapAnswer("");
         setGradeResult(null);
@@ -204,6 +214,21 @@ export default function FirstPrinciplesLearnPage() {
           concept_id: mRes.concept.id,
           concept_title: mRes.concept.title,
         });
+      } catch {
+        const cached = !Number.isNaN(cidNum) ? await getOfflineConcept(cidNum) : undefined;
+        if (cached) {
+          const mRes = cached.meta as unknown as ConceptMeta;
+          const lRes = cached.lessonPayload as unknown as LessonPayload;
+          setMeta(mRes);
+          setBundle(lRes);
+          setLoadedFromOffline(true);
+          setSavedOffline(true);
+          setPageContext({
+            route: `/learn/${mRes.concept.id}`,
+            concept_id: mRes.concept.id,
+            concept_title: mRes.concept.title,
+          });
+        }
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -211,6 +236,25 @@ export default function FirstPrinciplesLearnPage() {
     },
     [conceptId, setPageContext]
   );
+
+  const toggleSaveOffline = async () => {
+    if (!meta || !bundle) return;
+    const cidNum = meta.concept.id;
+    if (savedOffline) {
+      await removeOfflineConcept(cidNum);
+      setSavedOffline(false);
+      return;
+    }
+    await db.offlineLessons.put({
+      conceptId: cidNum,
+      title: meta.concept.title,
+      trackTitle: meta.concept.track_title,
+      meta: meta as unknown as Record<string, unknown>,
+      lessonPayload: bundle as unknown as Record<string, unknown>,
+      savedAt: new Date().toISOString(),
+    });
+    setSavedOffline(true);
+  };
 
   useEffect(() => {
     loadConceptAndLesson(false);
@@ -344,6 +388,28 @@ export default function FirstPrinciplesLearnPage() {
             </button>
             <button
               type="button"
+              onClick={toggleSaveOffline}
+              className="px-3 py-1 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition"
+              style={
+                savedOffline
+                  ? {
+                      backgroundColor: "var(--accent-sage-soft)",
+                      borderColor: "var(--accent-sage)",
+                      color: "var(--accent-sage)",
+                    }
+                  : {
+                      backgroundColor: "var(--bg-surface-alt)",
+                      borderColor: "var(--border-hairline)",
+                      color: "var(--ink-primary)",
+                    }
+              }
+              title="Cache this lesson & Video Mode data on-device for zero-signal offline study"
+            >
+              {savedOffline ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
+              {savedOffline ? "Saved Offline" : "Save Offline"}
+            </button>
+            <button
+              type="button"
               onClick={() => loadConceptAndLesson(true)}
               disabled={refreshing}
               className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs font-semibold text-white flex items-center gap-1.5"
@@ -357,6 +423,20 @@ export default function FirstPrinciplesLearnPage() {
 
         <h1 className="text-2xl font-bold text-white">{lesson.concept_title}</h1>
         <p className="text-xs text-slate-300">{lesson.tagline}</p>
+
+        {loadedFromOffline && (
+          <div
+            className="p-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5"
+            style={{
+              backgroundColor: "var(--accent-cobalt-soft)",
+              borderColor: "var(--accent-cobalt)",
+              color: "var(--accent-cobalt)",
+            }}
+          >
+            <CloudOff className="w-3.5 h-3.5" />
+            Offline Study Mode — loaded from device cache (Interactive Video Mode &amp; Notes work 100% offline).
+          </div>
+        )}
 
         {bundle.llm_warning && (
           <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200">

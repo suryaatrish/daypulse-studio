@@ -9,6 +9,36 @@
   "background_color": "#141210",
   "theme_color": "#141210",
   "categories": ["health", "fitness", "productivity", "education"],
+  "shortcuts": [
+    {
+      "name": "+500 ml Water",
+      "short_name": "+500ml",
+      "description": "Instantly log +500 ml hydration",
+      "url": "/daypulse?quick=water500",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Smart Log Meal",
+      "short_name": "Fuel",
+      "description": "Voice, photo, or text meal logger",
+      "url": "/daypulse/fuel",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Calendar Journal",
+      "short_name": "Calendar",
+      "description": "Activity rings, wins & watchouts",
+      "url": "/daypulse/calendar",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Course Maker & Video Studio",
+      "short_name": "Courses",
+      "description": "Build or watch interactive Video/Audio courses",
+      "url": "/exams",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    }
+  ],
   "icons": [
     {
       "src": "/icon-192.png",
@@ -25,8 +55,7 @@
     {
       "src": "/icon.svg",
       "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
+      "type": "image/svg+xml"
     }
   ]
 }

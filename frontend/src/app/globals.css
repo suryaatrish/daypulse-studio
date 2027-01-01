@@ -246,3 +246,15 @@ html[data-theme="ink"] .border-slate-800 {
   overflow-y: hidden;
   padding: 0.4rem 0;
 }
+
+@media print {
+  header,
+  nav,
+  .print\:hidden {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+}

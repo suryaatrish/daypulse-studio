@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="quick_water"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_water_short"
+        android:shortcutLongLabel="@string/shortcut_water_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="local.surya.daypulse"
+            android:targetClass="local.surya.daypulse.MainActivity">
+            <extra android:name="dp_route" android:value="/daypulse/?quick=water500" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="quick_fuel"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_fuel_short"
+        android:shortcutLongLabel="@string/shortcut_fuel_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="local.surya.daypulse"
+            android:targetClass="local.surya.daypulse.MainActivity">
+            <extra android:name="dp_route" android:value="/daypulse/fuel/" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="quick_calendar"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_calendar_short"
+        android:shortcutLongLabel="@string/shortcut_calendar_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="local.surya.daypulse"
+            android:targetClass="local.surya.daypulse.MainActivity">
+            <extra android:name="dp_route" android:value="/daypulse/calendar/" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="quick_courses"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_courses_short"
+        android:shortcutLongLabel="@string/shortcut_courses_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="local.surya.daypulse"
+            android:targetClass="local.surya.daypulse.MainActivity">
+            <extra android:name="dp_route" android:value="/exams/" />
+        </intent>
+    </shortcut>
+</shortcuts>

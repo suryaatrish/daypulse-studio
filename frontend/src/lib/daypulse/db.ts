@@ -15,12 +15,22 @@ import type {
   WorkoutTemplateType,
 } from "./types";
 
+export interface OfflineLessonRecord {
+  conceptId: number;
+  title: string;
+  trackTitle: string;
+  meta: Record<string, unknown>;
+  lessonPayload: Record<string, unknown>;
+  savedAt: string;
+}
+
 export class DayPulseDB extends Dexie {
   settings!: Table<DayPulseSettings, "profile">;
   dailyLogs!: Table<DailyLog, string>;
   workoutSessions!: Table<WorkoutSession, string>;
   biometrics!: Table<BiometricEntry, string>;
   studioCache!: Table<StudioMissionCache, "today">;
+  offlineLessons!: Table<OfflineLessonRecord, number>;
 
   constructor(name = "DayPulseDB") {
     super(name);
@@ -30,6 +40,14 @@ export class DayPulseDB extends Dexie {
       workoutSessions: "date, templateType, updatedAt",
       biometrics: "date, updatedAt",
       studioCache: "key",
+    });
+    this.version(2).stores({
+      settings: "key",
+      dailyLogs: "date, mode, updatedAt",
+      workoutSessions: "date, templateType, updatedAt",
+      biometrics: "date, updatedAt",
+      studioCache: "key",
+      offlineLessons: "conceptId, trackTitle, savedAt",
     });
   }
 }

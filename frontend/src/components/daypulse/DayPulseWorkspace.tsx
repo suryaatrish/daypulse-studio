@@ -73,6 +73,7 @@ export default function DayPulseWorkspace({ initialTab = "today" }: DayPulseWork
   const [quickOpen, setQuickOpen] = useState<boolean>(false);
   const [syncState, setSyncState] = useState<SyncStatus>("idle");
   const [prevWorkout, setPrevWorkout] = useState<WorkoutSession | null>(null);
+  const [shortcutToast, setShortcutToast] = useState<string>("");
   const { fabStyle } = useVisualViewportFix();
 
   const updateSelectedDate = useCallback((nextIsoOrFn: string | ((prev: string) => string)) => {
@@ -85,12 +86,30 @@ export default function DayPulseWorkspace({ initialTab = "today" }: DayPulseWork
     });
   }, []);
 
-  // Hydrate client date (preserving selected date across tab switches), initialize settings, and run continuous background autosync
+  // Hydrate client date (preserving selected date across tab switches), handle Android/PWA shortcuts, and run continuous background autosync
   useEffect(() => {
     const savedDate =
       typeof window !== "undefined" ? window.sessionStorage.getItem("dp_selected_date") : null;
-    setSelectedDate(savedDate || getTodayIso());
+    const targetIso = savedDate || getTodayIso();
+    setSelectedDate(targetIso);
     setMounted(true);
+
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get("quick") === "water500") {
+        const today = getTodayIso();
+        setSelectedDate(today);
+        patchDailyLog(today, (cur) => ({
+          ...cur,
+          waterMl: cur.waterMl + 500,
+          waterHistory: [...cur.waterHistory, 500],
+        })).then(() => {
+          setShortcutToast("+500 ml water logged via App Shortcut ✓");
+          setTimeout(() => setShortcutToast(""), 4000);
+        });
+        window.history.replaceState({}, "", window.location.pathname);
+      }
+    }
     let stopAutoSync: (() => void) | null = null;
     const unsub = subscribeSyncStatus(setSyncState);
     getOrInitSettings().then(() => {
@@ -177,6 +196,18 @@ export default function DayPulseWorkspace({ initialTab = "today" }: DayPulseWork
 
   return (
     <div className="space-y-5 pb-20 md:pb-6">
+      {shortcutToast && (
+        <div
+          className="rounded-xl border px-4 py-2.5 text-xs font-semibold"
+          style={{
+            backgroundColor: "var(--accent-sage-soft)",
+            borderColor: "var(--accent-sage)",
+            color: "var(--accent-sage)",
+          }}
+        >
+          {shortcutToast}
+        </div>
+      )}
       {/* Global Date Switcher & Mode Bar */}
       <div
         className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b"

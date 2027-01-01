@@ -8,13 +8,21 @@ import {
   Database,
   Download,
   Laptop,
+  Lock,
   Plus,
   RefreshCw,
+  ShieldCheck,
   Smartphone,
   Trash2,
   Upload,
 } from "lucide-react";
-import { getSavedServerUrl, setSavedServerUrl } from "@/lib/api";
+import {
+  apiFetch,
+  getSavedPasscode,
+  getSavedServerUrl,
+  setSavedPasscode,
+  setSavedServerUrl,
+} from "@/lib/api";
 import { DEFAULT_MESS_MENU, DEFAULT_PORTION_LOOKUP } from "@/lib/daypulse/defaults";
 import {
   loadNotificationRules,
@@ -58,6 +66,14 @@ interface SettingsTabProps {
 }
 
 const WEEKDAY_ORDER: WeekdayKey[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const APP_VERSION = "v1.2.0";
+
+interface ReleaseUpdateInfo {
+  latestTag: string;
+  downloadUrl: string;
+  releaseUrl: string;
+  hasUpdate: boolean;
+}
 
 export default function SettingsTab({
   settings,
@@ -80,6 +96,37 @@ export default function SettingsTab({
   const [newRuleTime, setNewRuleTime] = useState<string>("19:00");
   const [newRuleTitle, setNewRuleTitle] = useState<string>("");
 
+  // Personal Cloud Passcode Lock + In-App APK Update Checker
+  const [authStatus, setAuthStatus] = useState<{ locked: boolean; source: string } | null>(null);
+  const [newPasscode, setNewPasscode] = useState<string>("");
+  const [updateInfo, setUpdateInfo] = useState<ReleaseUpdateInfo | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState<boolean>(false);
+
+  const checkApkUpdate = async () => {
+    setCheckingUpdate(true);
+    try {
+      const res = await fetch("https://api.github.com/repos/suryaatrish/daypulse-studio/releases/latest", {
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error("Could not reach GitHub Releases");
+      const data = await res.json();
+      const latestTag: string = data.tag_name || APP_VERSION;
+      const apkAsset = (data.assets || []).find((a: { name?: string }) =>
+        (a.name || "").endsWith(".apk")
+      );
+      setUpdateInfo({
+        latestTag,
+        downloadUrl: apkAsset?.browser_download_url || data.html_url || "https://github.com/suryaatrish/daypulse-studio/releases",
+        releaseUrl: data.html_url || "https://github.com/suryaatrish/daypulse-studio/releases",
+        hasUpdate: latestTag !== APP_VERSION,
+      });
+    } catch {
+      flash("Could not check GitHub Releases right now (offline or rate limited).");
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
   useEffect(() => {
     setDraft(settings);
   }, [settings]);
@@ -89,6 +136,9 @@ export default function SettingsTab({
     setNotifRules(loadNotificationRules());
     fetchNetworkInfo().then(setNetInfo);
     getHealthConnectStatus().then(setHcStatus);
+    apiFetch<{ locked: boolean; source: string }>("/api/auth/status")
+      .then(setAuthStatus)
+      .catch(() => {});
   }, []);
 
   const flash = (msg: string) => {
@@ -920,8 +970,111 @@ export default function SettingsTab({
             <div className="flex items-start gap-2">
               <Smartphone className="w-4 h-4 shrink-0 mt-0.5" style={{ color: "var(--accent-sage)" }} />
               <span>
-                <strong>Android Phone:</strong> Install <code>DayPulse-Studio-android.apk</code> for native Health Connect sync + 100% offline DayPulse, and paste your MacBook LAN/Tailscale URL above when you want to sync SQLite or open Studio.
+                <strong>Android Phone:</strong> Install <code>DayPulse-Studio-release.apk</code> for Health Connect, Local Notifications, Offline Courses &amp; Long-Press App Shortcuts.
               </span>
+            </div>
+          </div>
+
+          {/* Personal Cloud Passcode Lock */}
+          <div
+            className="rounded-lg border p-3 space-y-2.5"
+            style={{ backgroundColor: "var(--bg-surface-alt)", borderColor: "var(--border-hairline)" }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold flex items-center gap-1.5" style={{ color: "var(--ink-primary)" }}>
+                <Lock className="w-3.5 h-3.5" style={{ color: "var(--accent-terracotta)" }} />
+                Personal Cloud Passcode Lock
+              </div>
+              <span
+                className="text-[10px] font-mono px-2 py-0.5 rounded-full font-semibold"
+                style={{
+                  backgroundColor: authStatus?.locked ? "var(--accent-sage-soft)" : "var(--bg-surface)",
+                  color: authStatus?.locked ? "var(--accent-sage)" : "var(--ink-muted)",
+                }}
+              >
+                {authStatus?.locked ? "Protected ✓" : "Unlocked"}
+              </span>
+            </div>
+            <p className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
+              Protect your public Vercel cloud workspace &amp; Gemini quota with a personal PIN (stored locally on trusted devices; offline DayPulse stays instant).
+            </p>
+            <div className="flex gap-2">
+              <input
+                type="password"
+                name="set_studio_passcode"
+                value={newPasscode}
+                onChange={(e) => setNewPasscode(e.target.value)}
+                placeholder="Set 4+ char PIN (leave blank to clear)"
+                className="flex-1 min-h-[38px] rounded-lg border px-2.5 text-xs font-mono"
+                style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)", color: "var(--ink-primary)" }}
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const res = await apiFetch<{ locked: boolean; source: string }>("/api/auth/passcode", {
+                      method: "PUT",
+                      body: JSON.stringify({
+                        current_passcode: getSavedPasscode(),
+                        new_passcode: newPasscode.trim(),
+                      }),
+                    });
+                    setSavedPasscode(newPasscode.trim());
+                    setAuthStatus(res);
+                    setNewPasscode("");
+                    flash(res.locked ? "Personal passcode enabled & saved on this device." : "Personal passcode cleared.");
+                  } catch (err) {
+                    flash(err instanceof Error ? err.message : "Could not update passcode.");
+                  }
+                }}
+                className="min-h-[38px] px-3 rounded-lg text-xs font-semibold text-white shrink-0"
+                style={{ backgroundColor: "var(--accent-terracotta)" }}
+              >
+                {newPasscode.trim() ? "Save PIN" : "Clear PIN"}
+              </button>
+            </div>
+          </div>
+
+          {/* In-App APK Update Checker */}
+          <div
+            className="rounded-lg border p-3 flex flex-wrap items-center justify-between gap-2"
+            style={{ backgroundColor: "var(--bg-surface-alt)", borderColor: "var(--border-hairline)" }}
+          >
+            <div className="space-y-0.5">
+              <div className="text-xs font-semibold flex items-center gap-1.5" style={{ color: "var(--ink-primary)" }}>
+                <ShieldCheck className="w-3.5 h-3.5" style={{ color: "var(--accent-sage)" }} />
+                App Version: <span className="font-mono">{APP_VERSION}</span>
+              </div>
+              <div className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                {updateInfo
+                  ? updateInfo.hasUpdate
+                    ? `New release ${updateInfo.latestTag} is available on GitHub!`
+                    : `Up to date (${updateInfo.latestTag}).`
+                  : "Check GitHub Releases for the latest signed Android APK."}
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {updateInfo?.hasUpdate && (
+                <a
+                  href={updateInfo.downloadUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="min-h-[36px] px-3 rounded-lg text-xs font-bold text-white inline-flex items-center gap-1"
+                  style={{ backgroundColor: "var(--accent-sage)" }}
+                >
+                  <Download className="w-3.5 h-3.5" /> Update APK
+                </a>
+              )}
+              <button
+                type="button"
+                disabled={checkingUpdate}
+                onClick={checkApkUpdate}
+                className="min-h-[36px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1"
+                style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)", color: "var(--ink-primary)" }}
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? "animate-spin" : ""}`} />
+                Check Updates
+              </button>
             </div>
           </div>
         </section>

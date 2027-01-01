@@ -1,15 +1,17 @@
 from __future__ import annotations
 
+import hmac
 import json
+import os
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.config import DATA_DIR, obfuscate_secret
+from app.config import DATA_DIR, deobfuscate_secret, obfuscate_secret
 from app.db.database import get_db
 from app.db.models import (
     AppSetting,
@@ -99,6 +101,67 @@ def update_learning_preferences(
     _upsert_setting(db, "user_learning_preferences", json.dumps(data))
     db.commit()
     return data
+
+
+class PasscodeVerifyPayload(BaseModel):
+    passcode: str = Field(..., min_length=1, max_length=64)
+
+
+class PasscodeUpdatePayload(BaseModel):
+    current_passcode: str = ""
+    new_passcode: str = ""  # Empty string clears DB passcode
+
+
+def _active_passcode_info(db: Session) -> tuple[str, str]:
+    env_code = (os.environ.get("STUDIO_PASSCODE") or "").strip()
+    if env_code:
+        return env_code, "env"
+    row = db.get(AppSetting, "studio_passcode")
+    if row and row.value:
+        code = deobfuscate_secret(row.value).strip()
+        if code:
+            return code, "settings_db"
+    return "", "none"
+
+
+@router.get("/auth/status")
+def get_auth_status(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    active_code, source = _active_passcode_info(db)
+    if not active_code:
+        return {"locked": False, "unlocked": True, "source": "none"}
+    provided = (request.headers.get("x-studio-passcode") or "").strip()
+    ok = bool(provided) and hmac.compare_digest(provided, active_code)
+    return {"locked": True, "unlocked": ok, "source": source}
+
+
+@router.post("/auth/verify")
+def verify_passcode(payload: PasscodeVerifyPayload, db: Session = Depends(get_db)) -> dict[str, Any]:
+    active_code, _source = _active_passcode_info(db)
+    if not active_code:
+        return {"ok": True, "locked": False}
+    if not hmac.compare_digest(payload.passcode.strip(), active_code):
+        raise HTTPException(status_code=401, detail="Incorrect passcode.")
+    return {"ok": True, "locked": True}
+
+
+@router.put("/auth/passcode")
+def update_passcode(payload: PasscodeUpdatePayload, db: Session = Depends(get_db)) -> dict[str, Any]:
+    active_code, source = _active_passcode_info(db)
+    if source == "env":
+        raise HTTPException(
+            status_code=400,
+            detail="Passcode is managed via STUDIO_PASSCODE environment variable on this server.",
+        )
+    if active_code and not hmac.compare_digest(payload.current_passcode.strip(), active_code):
+        raise HTTPException(status_code=401, detail="Current passcode does not match.")
+
+    clean_new = payload.new_passcode.strip()
+    if clean_new and len(clean_new) < 4:
+        raise HTTPException(status_code=400, detail="Passcode must be at least 4 characters.")
+
+    _upsert_setting(db, "studio_passcode", obfuscate_secret(clean_new) if clean_new else "")
+    db.commit()
+    return {"locked": bool(clean_new), "source": "settings_db" if clean_new else "none"}
 
 
 def _serialize_profile(prof: UserProfile) -> ProfileResponse:

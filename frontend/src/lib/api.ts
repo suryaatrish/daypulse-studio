@@ -1,7 +1,23 @@
 import { Capacitor } from "@capacitor/core";
 
 const SERVER_URL_KEY = "dp_studio_server_url";
+const PASSCODE_KEY = "dp_studio_passcode";
 const DEFAULT_MAC_URL = (process.env.NEXT_PUBLIC_DEFAULT_MAC_URL || "").trim().replace(/\/+$/, "");
+
+export function getSavedPasscode(): string {
+  if (typeof window === "undefined") return "";
+  return (window.localStorage.getItem(PASSCODE_KEY) || "").trim();
+}
+
+export function setSavedPasscode(code: string): void {
+  if (typeof window === "undefined") return;
+  const cleaned = code.trim();
+  if (cleaned) {
+    window.localStorage.setItem(PASSCODE_KEY, cleaned);
+  } else {
+    window.localStorage.removeItem(PASSCODE_KEY);
+  }
+}
 
 export function getSavedServerUrl(): string {
   if (typeof window === "undefined") return DEFAULT_MAC_URL;
@@ -43,12 +59,20 @@ export async function apiFetch<T>(
   if (!(options?.body instanceof FormData) && !headers["Content-Type"]) {
     headers["Content-Type"] = "application/json";
   }
+  const passcode = getSavedPasscode();
+  if (passcode && !headers["X-Studio-Passcode"]) {
+    headers["X-Studio-Passcode"] = passcode;
+  }
 
   const res = await fetch(url, {
     ...options,
     headers,
     cache: "no-store",
   });
+
+  if (res.status === 401 && typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("dp-auth-required"));
+  }
 
   if (!res.ok) {
     let detail = `${res.status} ${res.statusText}`;
