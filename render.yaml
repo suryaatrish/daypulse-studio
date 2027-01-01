@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: daypulse-studio-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: starter
+    healthCheckPath: /api/health
+    disk:
+      name: studio-sqlite-data
+      mountPath: /var/data
+      sizeGB: 2
+    envVars:
+      - key: STUDIO_DATA_DIR
+        value: /var/data
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_REASONING_MODEL
+        value: gemini-2.5-pro
+      - key: GEMINI_FAST_MODEL
+        value: gemini-2.5-flash

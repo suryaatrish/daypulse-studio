@@ -1,0 +1,224 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import "katex/dist/katex.min.css";
+
+/* ============================================================================
+   WARM PAPER (LIGHT EDITORIAL) & WARM CHARCOAL (DARK LAB NOTEBOOK) TOKENS
+   ============================================================================ */
+:root,
+html[data-theme="paper"] {
+  --font-serif: "Iowan Old Style", "New York", "Palatino Linotype", Georgia, serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color-scheme: light;
+  --bg-canvas: #faf7f2;
+  --bg-dot: rgba(28, 25, 23, 0.085);
+  --bg-surface: #ffffff;
+  --bg-surface-alt: #f4efe6;
+  --bg-sidebar: #f5f0e7;
+  --border-hairline: #e4dccf;
+  --border-strong: #cfc4b2;
+  --ink-primary: #1c1917;
+  --ink-secondary: #57534e;
+  --ink-muted: #78716c;
+  --accent-terracotta: #c2410c;
+  --accent-terracotta-soft: #ffedd5;
+  --accent-sage: #2d6a4f;
+  --accent-sage-soft: #e6f4ee;
+  --accent-cobalt: #1d4ed8;
+  --accent-cobalt-soft: #e8f0fe;
+  --accent-ochre: #b45309;
+  --accent-ochre-soft: #fef3c7;
+  --accent-plum: #7e22ce;
+  --accent-plum-soft: #f3e8ff;
+  --accent-cerulean: #0369a1;
+  --accent-cerulean-soft: #e0f2fe;
+  --accent-rose: #be123c;
+  --accent-rose-soft: #ffe4e6;
+}
+
+html[data-theme="ink"] {
+  color-scheme: dark;
+  --bg-canvas: #141210;
+  --bg-dot: rgba(245, 240, 232, 0.065);
+  --bg-surface: #1c1917;
+  --bg-surface-alt: #24201d;
+  --bg-sidebar: #171412;
+  --border-hairline: #2f2a26;
+  --border-strong: #443d37;
+  --ink-primary: #f5f2eb;
+  --ink-secondary: #c7bfb4;
+  --ink-muted: #93897d;
+  --accent-terracotta: #ea6a47;
+  --accent-terracotta-soft: rgba(234, 106, 71, 0.16);
+  --accent-sage: #52b788;
+  --accent-sage-soft: rgba(82, 183, 136, 0.16);
+  --accent-cobalt: #60a5fa;
+  --accent-cobalt-soft: rgba(96, 165, 250, 0.15);
+  --accent-ochre: #f59e0b;
+  --accent-ochre-soft: rgba(245, 158, 11, 0.16);
+  --accent-plum: #c084fc;
+  --accent-plum-soft: rgba(192, 132, 252, 0.15);
+  --accent-cerulean: #38bdf8;
+  --accent-cerulean-soft: rgba(56, 189, 248, 0.14);
+  --accent-rose: #e06c75;
+  --accent-rose-soft: rgba(224, 108, 117, 0.15);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(var(--bg-dot) 1px, transparent 1px);
+  background-size: 22px 22px;
+  color: var(--ink-primary);
+  @apply antialiased selection:bg-orange-500/20;
+}
+
+/* Tactile Indie Card Surfaces */
+.indie-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.04);
+}
+
+.indie-card-elevated {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 6px 20px -10px rgba(28, 25, 23, 0.14);
+}
+
+.indie-subsurface {
+  background-color: var(--bg-surface-alt);
+  border: 1px solid var(--border-hairline);
+}
+
+/* Ensure all existing secondary pages look native in Warm Paper Light Mode too */
+html[data-theme="paper"] .bg-slate-950,
+html[data-theme="paper"] .bg-slate-950\/90,
+html[data-theme="paper"] .bg-slate-950\/80,
+html[data-theme="paper"] .bg-slate-950\/70,
+html[data-theme="paper"] .bg-slate-950\/60 {
+  background-color: #f4efe6 !important;
+  color: #1c1917 !important;
+}
+
+html[data-theme="paper"] .bg-slate-900,
+html[data-theme="paper"] .bg-slate-900\/90,
+html[data-theme="paper"] .bg-slate-900\/80,
+html[data-theme="paper"] .bg-slate-900\/70,
+html[data-theme="paper"] .bg-slate-900\/60 {
+  background-color: #ffffff !important;
+  color: #1c1917 !important;
+}
+
+html[data-theme="paper"] .bg-slate-800 {
+  background-color: #ebe4d8 !important;
+  color: #1c1917 !important;
+}
+
+html[data-theme="paper"] .border-slate-800,
+html[data-theme="paper"] .border-slate-700 {
+  border-color: #e4dccf !important;
+}
+
+html[data-theme="paper"] .text-white,
+html[data-theme="paper"] .text-slate-100,
+html[data-theme="paper"] .text-slate-200 {
+  color: #1c1917 !important;
+}
+
+html[data-theme="paper"] .text-slate-300,
+html[data-theme="paper"] .text-slate-400 {
+  color: #57534e !important;
+}
+
+html[data-theme="paper"] .text-indigo-300,
+html[data-theme="paper"] .text-indigo-200 {
+  color: #1d4ed8 !important;
+}
+
+html[data-theme="paper"] .text-emerald-300,
+html[data-theme="paper"] .text-emerald-200 {
+  color: #1b5e3a !important;
+}
+
+html[data-theme="paper"] .text-amber-300,
+html[data-theme="paper"] .text-amber-200 {
+  color: #9a3412 !important;
+}
+
+html[data-theme="paper"] .text-rose-300,
+html[data-theme="paper"] .text-rose-200 {
+  color: #be123c !important;
+}
+
+/* Keep primary solid colored buttons white-text in both themes */
+html[data-theme="paper"] button.bg-indigo-600,
+html[data-theme="paper"] button.bg-emerald-600,
+html[data-theme="paper"] button.bg-amber-600,
+html[data-theme="paper"] a.bg-indigo-600 {
+  color: #ffffff !important;
+}
+
+html[data-theme="paper"] .bg-indigo-950\/40,
+html[data-theme="paper"] .bg-indigo-950\/30,
+html[data-theme="paper"] .bg-emerald-950\/40,
+html[data-theme="paper"] .bg-emerald-950\/30,
+html[data-theme="paper"] .bg-emerald-950\/25,
+html[data-theme="paper"] .bg-amber-950\/30 {
+  background-color: #f6f1e7 !important;
+}
+
+/* Refined Charcoal Ink overrides for dark mode */
+html[data-theme="ink"] .bg-slate-950,
+html[data-theme="ink"] .bg-slate-950\/90,
+html[data-theme="ink"] .bg-slate-950\/70 {
+  background-color: #141210 !important;
+}
+
+html[data-theme="ink"] .bg-slate-900,
+html[data-theme="ink"] .bg-slate-900\/90,
+html[data-theme="ink"] .bg-slate-900\/80 {
+  background-color: #1c1917 !important;
+}
+
+html[data-theme="ink"] .border-slate-800 {
+  border-color: #2f2a26 !important;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+}
+
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.4rem 0;
+}

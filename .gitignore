@@ -1,0 +1,39 @@
+# Environment & Secrets
+.env
+.env.*
+*.jks
+*.keystore
+*.pem
+
+# Local Personal Data & Caches (never commit personal DB or TTS audio)
+backend/data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Node / Next.js
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/.api_route_backup/
+*.tsbuildinfo
+
+# Android / Gradle build artifacts (APKs go in GitHub Releases, not git history)
+frontend/android/.gradle/
+frontend/android/build/
+frontend/android/app/build/
+frontend/android/app/src/main/assets/public/
+frontend/android/local.properties
+*.apk
+*.apk.idsig
+*.aab
+
+# macOS / OS
+.DS_Store
+*.log
