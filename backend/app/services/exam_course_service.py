@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.db.database import SessionLocal
 from app.db.models import (
+    AppSetting,
     ConceptEdge,
     ConceptNode,
     ExamCourseJob,
@@ -52,16 +53,60 @@ class PlannedConceptModuleLLM(BaseModel):
 
 class ExamCourseBlueprintLLM(BaseModel):
     exam_name: str = Field(..., min_length=2, max_length=240)
-    conducting_body: str = Field(default="Official Examination Board")
-    category: str = Field(default="Technical / Competitive Exam")
+    course_kind: str = Field(default="exam")  # exam | technical_skill | non_technical_skill | job_prep
+    conducting_body: str = Field(default="FirstPrinciples Curriculum Engine")
+    category: str = Field(default="On-Demand Mastery Course")
     pattern_summary: str = Field(..., min_length=15)
-    marking_scheme: str = Field(default="Objective + Conceptual / Analytical")
-    application_window: str = Field(default="Check official notification")
-    exam_date_window: str = Field(default="Upcoming cycle")
+    marking_scheme: str = Field(default="First-Principles Mastery + Practical Scenarios")
+    application_window: str = Field(default="")
+    exam_date_window: str = Field(default="")
     official_portal_url: str = Field(default="")
     study_strategy: str = Field(..., min_length=15)
     high_yield_topics: list[str] = Field(min_length=4, max_length=16)
     roadmap_modules: list[PlannedConceptModuleLLM] = Field(min_length=4, max_length=12)
+
+
+NON_TECH_REGEX = re.compile(
+    r"\b(communication|speaking|storytelling|negotiation|leadership|management|product|marketing|"
+    r"writing|copywriting|language|english|german|japanese|french|spanish|guitar|piano|music|"
+    r"chess|psychology|habit|productivity|cooking|nutrition|fitness|personal finance|investing|"
+    r"tax|accounting|sales|design|ux|ui|drawing|philosophy|history|economics|law|behavioral|soft skill)\b",
+    re.I,
+)
+EXAM_REGEX = re.compile(
+    r"\b(exam|gate|barc|isro|drdo|upsc|ssc|rbi|sebi|nabard|cat|gre|gmat|toefl|ielts|cfa|jee|neet|ugc|net|atc|nic)\b",
+    re.I,
+)
+JOB_REGEX = re.compile(
+    r"\b(job|interview|role|engineer|scientist|analyst|developer|career|hiring|placement|system design)\b",
+    re.I,
+)
+
+
+def detect_course_kind(text: str) -> str:
+    if EXAM_REGEX.search(text):
+        return "exam"
+    if NON_TECH_REGEX.search(text):
+        return "non_technical_skill"
+    if JOB_REGEX.search(text):
+        return "job_prep"
+    return "technical_skill"
+
+
+def _load_user_prefs_summary(db: Session) -> str:
+    row = db.get(AppSetting, "user_learning_preferences")
+    if not row or not row.value:
+        return ""
+    try:
+        p = json.loads(row.value)
+        return (
+            f"Learner Preferences: style={p.get('learning_style', 'first_principles_deep')}, "
+            f"modality={p.get('preferred_modality', 'video_audio_interactive')}, "
+            f"daily_budget={p.get('daily_minutes_budget', 90)}m/day. "
+            f"Saved Goals/Notes: {p.get('custom_notes', '')}"
+        )
+    except Exception:
+        return ""
 
 
 def _build_fallback_blueprint(
@@ -74,21 +119,31 @@ def _build_fallback_blueprint(
     # Extract a crisp exam title from natural language request
     exam_name = cleaned_req
     for prefix in [
+        "teach me ",
+        "help me learn ",
+        "i want to learn ",
+        "learn ",
+        "master ",
         "prepare me for ",
         "prepare for ",
         "build a course for ",
+        "build a course on ",
         "build course for ",
         "create a roadmap for ",
         "help me prepare for ",
         "study plan for ",
         "course for ",
+        "course on ",
+        "skill: ",
         "exam: ",
     ]:
         if exam_name.lower().startswith(prefix):
             exam_name = exam_name[len(prefix) :].strip()
     exam_name = re.split(r"\bin\s+\d+\s+weeks?\b|\bfocusing\b|\bwith\b", exam_name, flags=re.I)[0].strip(" .,-:")
     if len(exam_name) < 3 or len(exam_name) > 120:
-        exam_name = cleaned_req[:80] or "Custom Competitive Exam"
+        exam_name = cleaned_req[:80] or "Custom Mastery Course"
+
+    kind = detect_course_kind(f"{cleaned_req} {raw_syllabus_text}")
 
     # Extract explicit topics from pasted syllabus or comma-separated mentions in user request
     extracted: list[str] = []
@@ -162,14 +217,23 @@ def _build_fallback_blueprint(
                 "Signals, Fourier Transforms & Control Intuition",
                 "Speed Accuracy Drills & Edge-Case Numerical Traps",
             ]
+        elif kind == "non_technical_skill":
+            extracted = [
+                f"{exam_name}: Core Mental Models & First Principles",
+                f"{exam_name}: Structural Frameworks & Building Blocks",
+                f"{exam_name}: Real-World Scenarios & Worked Case Breakdowns",
+                f"{exam_name}: Common Pitfalls, Cognitive Biases & Fixes",
+                f"{exam_name}: Deliberate Practice Drills & Self-Critique Rubric",
+                f"{exam_name}: High-Stakes Execution & Long-Term Mastery",
+            ]
         else:
             extracted = [
-                f"{exam_name}: Core Foundations & Terminology",
-                f"{exam_name}: Mathematical & Analytical Models",
-                f"{exam_name}: Core Problem-Solving Frameworks",
-                f"{exam_name}: Applied Case Studies & Systems",
-                f"{exam_name}: High-Yield Numerical & Edge-Case Drills",
-                f"{exam_name}: Full Mock Strategy & Error Analysis",
+                f"{exam_name}: Core Foundations & Mental Models",
+                f"{exam_name}: Analytical & Structural Frameworks",
+                f"{exam_name}: Applied Problem-Solving & System Design",
+                f"{exam_name}: Real-World Case Studies & Implementation",
+                f"{exam_name}: Edge Cases, Failure Modes & Trade-offs",
+                f"{exam_name}: Mastery Synthesis & Active Recall Drills",
             ]
 
     count = max(4, min(12, requested_concepts))
@@ -192,19 +256,32 @@ def _build_fallback_blueprint(
 
     return ExamCourseBlueprintLLM(
         exam_name=exam_name,
-        conducting_body="Official Exam Authority",
-        category="Custom Exam Course",
-        pattern_summary=(
-            f"Structured first-principles preparation blueprint for {exam_name}. "
-            "Covers core theoretical invariants, numerical problem solving, edge-case traps, and timed active recall."
+        course_kind=kind,
+        conducting_body="Official Exam Authority" if kind == "exam" else "FirstPrinciples Skill Studio",
+        category=(
+            "Competitive Exam Course"
+            if kind == "exam"
+            else "Non-Technical & Life Skill"
+            if kind == "non_technical_skill"
+            else "Career & Role Mastery"
+            if kind == "job_prep"
+            else "Technical Skill Mastery"
         ),
-        marking_scheme="Standard objective / analytical screening with accuracy-weighted scoring",
-        application_window="Verify latest official notification",
-        exam_date_window="Target upcoming exam cycle",
+        pattern_summary=(
+            f"Structured first-principles mastery blueprint for {exam_name}. "
+            "Progresses from foundational mental models and frameworks to worked real-world scenarios, pitfalls, and active practice."
+        ),
+        marking_scheme=(
+            "Standard objective / analytical screening"
+            if kind == "exam"
+            else "Practical Scenario Mastery + Active Feynman Teach-Back"
+        ),
+        application_window="Verify official notification" if kind == "exam" else "",
+        exam_date_window="Target upcoming cycle" if kind == "exam" else f"{requested_concepts} modules on-demand",
         official_portal_url="",
         study_strategy=(
-            "Work strictly in topological prerequisite order: watch each concept in Interactive Video + Audio Mode, "
-            "verify the hand calculation, run the code/visual intuition lab, and lock mastery via active MCQs & Feynman recall."
+            "Work in prerequisite order: watch each module in Interactive Video + Audio Mode, "
+            "study the worked scenario/hand-trace, experiment with the interactive sliders, and lock retention via Feynman teach-back."
         ),
         high_yield_topics=chosen,
         roadmap_modules=modules,
@@ -251,25 +328,28 @@ def _run_exam_course_pipeline(
         )
         db.commit()
 
+        prefs_note = _load_user_prefs_summary(db)
+        detected_kind = detect_course_kind(f"{job.user_request} {job.raw_syllabus_text}")
         sys_inst = (
-            "You are a world-class Exam Curriculum Architect and First-Principles Professor. "
-            "Given any user request about an exam (GATE, BARC, ISRO, DRDO, UPSC, RBI, SEBI, CAT, GRE, CFA, "
-            "university finals, or custom technical certifications) and optional pasted syllabus notes, "
-            "extract the accurate official syllabus, exam pattern, marking scheme, and design a clean, "
-            "prerequisite-ordered first-principles course roadmap with 4 to 12 deep conceptual modules."
+            "You are a world-class Curriculum Architect and First-Principles Master Teacher across ALL human domains — "
+            "both Technical (CS, AI/ML, Engineering, Math, Quant, Competitive Exams like GATE/BARC/ISRO/UPSC/CFA) "
+            "AND Non-Technical / Life / Career Skills (Communication, Public Speaking, Negotiation, Personal Finance, "
+            "Leadership, Product Management, Writing, Languages, Music Theory, Psychology, Fitness, Interview Prep). "
+            "Extract an accurate, structured curriculum and design a prerequisite-ordered course roadmap (4 to 12 modules)."
         )
         prompt = (
-            f"User Exam Request: {job.user_request}\n"
+            f"Learner Request: {job.user_request}\n"
+            f"Detected Domain Type: {detected_kind}\n"
+            f"{prefs_note}\n"
             f"Target Timeline: {job.target_weeks} weeks\n"
             f"Desired Number of Deep Modules: {job.requested_concepts} (strictly between 4 and 12)\n"
             f"Optional Pasted Syllabus / Notes:\n{job.raw_syllabus_text[:8000]}\n\n"
             "Produce a comprehensive structured ExamCourseBlueprintLLM JSON:\n"
-            "- exam_name: concise official name of the exam.\n"
-            "- conducting_body, category, pattern_summary, marking_scheme, application_window, exam_date_window, official_portal_url.\n"
-            "- study_strategy: actionable first-principles strategy tailored to the timeline.\n"
-            "- high_yield_topics: ordered list of official syllabus topics.\n"
-            f"- roadmap_modules: exactly {max(4, min(12, job.requested_concepts))} ordered modules progressing from foundations to advanced exam traps. "
-            "For each module, set prerequisite_indices to indices (< current index) of prerequisite modules so the graph is a strict DAG."
+            "- exam_name: concise title of the exam, technical skill, non-technical skill, or target role.\n"
+            f"- course_kind: '{detected_kind}' (one of exam, technical_skill, non_technical_skill, job_prep).\n"
+            "- conducting_body, category, pattern_summary, marking_scheme, study_strategy, high_yield_topics.\n"
+            f"- roadmap_modules: exactly {max(4, min(12, job.requested_concepts))} ordered modules progressing from first principles to advanced mastery. "
+            "Set prerequisite_indices (< current index) so the graph forms a strict acyclic DAG."
         )
 
         blueprint, citations, _err = generate_structured(
@@ -311,35 +391,47 @@ def _run_exam_course_pipeline(
         )
         db.add(doc)
 
-        tracked = db.scalar(
-            select(TrackedExam).where(TrackedExam.exam_name == blueprint.exam_name)
-        )
-        if not tracked:
-            tracked = TrackedExam(
-                exam_name=blueprint.exam_name,
-                conducting_body=blueprint.conducting_body,
-                category=blueprint.category,
-                eligibility_match="Auto-extracted from your custom exam course request",
-                application_start=blueprint.application_window,
-                application_deadline=blueprint.application_window,
-                exam_date=blueprint.exam_date_window,
-                official_portal_url=blueprint.official_portal_url,
-                syllabus_topics_json=json.dumps(blueprint.high_yield_topics),
-                decision_status="target",
-                notes=blueprint.study_strategy,
+        # Only add to TrackedExam calendar if this is actually an exam
+        effective_kind = blueprint.course_kind or detected_kind
+        if effective_kind == "exam":
+            tracked = db.scalar(
+                select(TrackedExam).where(TrackedExam.exam_name == blueprint.exam_name)
             )
-            db.add(tracked)
-            db.flush()
-        else:
-            tracked.syllabus_topics_json = json.dumps(blueprint.high_yield_topics)
-            tracked.notes = blueprint.study_strategy
-        job.tracked_exam_id = tracked.id
+            if not tracked:
+                tracked = TrackedExam(
+                    exam_name=blueprint.exam_name,
+                    conducting_body=blueprint.conducting_body,
+                    category=blueprint.category,
+                    eligibility_match="Auto-extracted from your custom exam course request",
+                    application_start=blueprint.application_window,
+                    application_deadline=blueprint.application_window,
+                    exam_date=blueprint.exam_date_window,
+                    official_portal_url=blueprint.official_portal_url,
+                    syllabus_topics_json=json.dumps(blueprint.high_yield_topics),
+                    decision_status="target",
+                    notes=blueprint.study_strategy,
+                )
+                db.add(tracked)
+                db.flush()
+            else:
+                tracked.syllabus_topics_json = json.dumps(blueprint.high_yield_topics)
+                tracked.notes = blueprint.study_strategy
+            job.tracked_exam_id = tracked.id
 
         # STAGE 2: Create dedicated Track + ConceptNodes + acyclic ConceptEdges
-        track_slug = _unique_slug(db, Track, f"exam-{blueprint.exam_name}")
+        track_prefix = (
+            "Exam Course"
+            if effective_kind == "exam"
+            else "Skill Studio"
+            if effective_kind == "non_technical_skill"
+            else "Job Prep"
+            if effective_kind == "job_prep"
+            else "Tech Mastery"
+        )
+        track_slug = _unique_slug(db, Track, f"{effective_kind}-{blueprint.exam_name}")
         track = Track(
             slug=track_slug,
-            title=f"Exam Course: {blueprint.exam_name}",
+            title=f"{track_prefix}: {blueprint.exam_name}",
             priority_weight=10,
             phase=4,
             target_completion_week=max(1, min(52, job.target_weeks)),
@@ -520,13 +612,17 @@ def advance_exam_course_job_step(db: Session, job_id: int) -> ExamCourseJob | No
             job.current_stage_message = "Extracting official syllabus & designing prerequisite roadmap..."
             db.commit()
 
+            detected_kind = detect_course_kind(f"{job.user_request} {job.raw_syllabus_text}")
+            prefs_note = _load_user_prefs_summary(db)
             blueprint, citations, _err = generate_structured(
                 db=db,
                 prompt=(
-                    f"User Exam Request: {job.user_request}\n"
+                    f"Learner Request: {job.user_request}\n"
+                    f"Detected Domain Type: {detected_kind}\n"
+                    f"{prefs_note}\n"
                     f"Target Timeline: {job.target_weeks} weeks\n"
                     f"Desired Number of Deep Modules: {job.requested_concepts}\n"
-                    f"Optional Pasted Syllabus:\n{job.raw_syllabus_text[:8000]}"
+                    f"Optional Pasted Syllabus/Notes:\n{job.raw_syllabus_text[:8000]}"
                 ),
                 schema_cls=ExamCourseBlueprintLLM,
                 tier="reasoning",
@@ -550,28 +646,39 @@ def advance_exam_course_job_step(db: Session, job_id: int) -> ExamCourseJob | No
             )
             db.add(doc)
 
-            tracked = db.scalar(select(TrackedExam).where(TrackedExam.exam_name == blueprint.exam_name))
-            if not tracked:
-                tracked = TrackedExam(
-                    exam_name=blueprint.exam_name,
-                    conducting_body=blueprint.conducting_body,
-                    category=blueprint.category,
-                    eligibility_match="Auto-extracted from custom exam course request",
-                    application_start=blueprint.application_window,
-                    application_deadline=blueprint.application_window,
-                    exam_date=blueprint.exam_date_window,
-                    official_portal_url=blueprint.official_portal_url,
-                    syllabus_topics_json=json.dumps(blueprint.high_yield_topics),
-                    decision_status="target",
-                    notes=blueprint.study_strategy,
-                )
-                db.add(tracked)
-                db.flush()
-            job.tracked_exam_id = tracked.id
+            effective_kind = blueprint.course_kind or detected_kind
+            if effective_kind == "exam":
+                tracked = db.scalar(select(TrackedExam).where(TrackedExam.exam_name == blueprint.exam_name))
+                if not tracked:
+                    tracked = TrackedExam(
+                        exam_name=blueprint.exam_name,
+                        conducting_body=blueprint.conducting_body,
+                        category=blueprint.category,
+                        eligibility_match="Auto-extracted from custom exam course request",
+                        application_start=blueprint.application_window,
+                        application_deadline=blueprint.application_window,
+                        exam_date=blueprint.exam_date_window,
+                        official_portal_url=blueprint.official_portal_url,
+                        syllabus_topics_json=json.dumps(blueprint.high_yield_topics),
+                        decision_status="target",
+                        notes=blueprint.study_strategy,
+                    )
+                    db.add(tracked)
+                    db.flush()
+                job.tracked_exam_id = tracked.id
 
+            track_prefix = (
+                "Exam Course"
+                if effective_kind == "exam"
+                else "Skill Studio"
+                if effective_kind == "non_technical_skill"
+                else "Job Prep"
+                if effective_kind == "job_prep"
+                else "Tech Mastery"
+            )
             track = Track(
-                slug=_unique_slug(db, Track, f"exam-{blueprint.exam_name}"),
-                title=f"Exam Course: {blueprint.exam_name}",
+                slug=_unique_slug(db, Track, f"{effective_kind}-{blueprint.exam_name}"),
+                title=f"{track_prefix}: {blueprint.exam_name}",
                 priority_weight=10,
                 phase=4,
                 target_completion_week=max(1, min(52, job.target_weeks)),

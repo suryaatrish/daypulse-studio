@@ -78,6 +78,40 @@ def test_autonomous_exam_course_builder_end_to_end():
         course_alerts = [a for a in alerts_res.json()["alerts"] if a["category"] == "course"]
         assert len(course_alerts) == 1
         assert "Course Ready:" in course_alerts[0]["title"]
+
+        # Verify Learning Preferences API + Non-Technical Skill Course Builder
+        prefs_put = client.put(
+            "/api/learning-preferences",
+            json={
+                "technical_skills": ["Rust", "System Design"],
+                "non_technical_skills": ["Public Speaking & Storytelling"],
+                "target_exams": ["GATE DA 2027"],
+                "target_jobs": ["AI Engineer"],
+                "learning_style": "first_principles_deep",
+                "preferred_modality": "video_audio_interactive",
+                "daily_minutes_budget": 90,
+                "custom_notes": "Keep lessons vivid and actionable.",
+            },
+        )
+        assert prefs_put.status_code == 200
+        assert "Public Speaking & Storytelling" in client.get("/api/learning-preferences").json()["non_technical_skills"]
+
+        db2 = TestingSessionLocal()
+        skill_job = create_and_start_exam_course_job(
+            db=db2,
+            user_request="Teach me Public Speaking, Storytelling & Executive Communication",
+            target_weeks=4,
+            requested_concepts=4,
+            use_live_web=False,
+            prewarm_audio=False,
+            run_sync=True,
+            session_factory=TestingSessionLocal,
+        )
+        assert skill_job.status == "completed"
+        assert skill_job.tracked_exam_id is None  # Non-technical skill does not clutter TrackedExam calendar
+        skill_track = db2.get(Track, skill_job.track_id)
+        assert skill_track is not None and skill_track.title.startswith("Skill Studio:")
+        db2.close()
     finally:
         app.dependency_overrides.pop(get_db, None)
         Base.metadata.drop_all(bind=engine)

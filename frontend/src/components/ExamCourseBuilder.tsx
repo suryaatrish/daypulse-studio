@@ -16,6 +16,10 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { fireInstantNotification } from "@/lib/daypulse/notifications";
+import {
+  loadLocalLearningPrefs,
+  type UserLearningPreferences,
+} from "@/components/LearningPreferencesModal";
 
 export interface CourseConceptPreview {
   id: number;
@@ -61,12 +65,56 @@ export interface ExamCourseJobItem {
   completed_at: string | null;
 }
 
-const EXAMPLE_PROMPTS = [
-  "Prepare me for GATE Data Science & AI 2027 in 10 weeks focusing on Linear Algebra, Probability, ML, DBMS & Python",
-  "Build a complete BARC OCES Computer Science course with OS, DBMS, CN, COA & Algorithms",
-  "Create a deep ISRO Scientist-B CS roadmap and lessons with edge-case numerical traps",
-  "Prepare me for SEBI Grade A IT & RBI Grade B technical + quant syllabus in 8 weeks",
-];
+const DOMAIN_STARTERS: Record<
+  "all" | "tech" | "nontech" | "exam" | "job",
+  { label: string; prompts: string[] }
+> = {
+  all: {
+    label: "Featured Starters",
+    prompts: [
+      "Teach me Executive Communication, Storytelling & High-Stakes Presentations from first principles",
+      "Build a complete System Design & Distributed Backend Engineering course in 8 weeks",
+      "Prepare me for GATE Data Science & AI 2027 focusing on Linear Algebra, Probability, ML, DBMS & Python",
+      "Teach me Personal Finance, Tax Planning & Index Investing from ground zero",
+    ],
+  },
+  tech: {
+    label: "Technical Skills",
+    prompts: [
+      "Master Rust Programming, Ownership, Concurrency & Systems Engineering",
+      "Build a deep Kubernetes, Docker & Cloud-Native DevOps course",
+      "Teach me LLM Engineering, RAG, Agents & Evaluation from first principles",
+      "Master Modern TypeScript, Next.js Architecture & Web Performance",
+    ],
+  },
+  nontech: {
+    label: "Non-Technical & Life Skills",
+    prompts: [
+      "Teach me Public Speaking, Persuasive Storytelling & Vocal Presence",
+      "Master Negotiation, Conflict Resolution & Win-Win Deal Making",
+      "Teach me Music Theory, Rhythm & Acoustic Guitar Fundamentals",
+      "Master Product Management, User Discovery & Strategic Prioritization",
+    ],
+  },
+  exam: {
+    label: "Exams & Certifications",
+    prompts: [
+      "Prepare me for BARC OCES Computer Science with OS, DBMS, CN, COA & Algorithms",
+      "Create an ISRO Scientist-B CS roadmap and lessons with edge-case numerical traps",
+      "Prepare me for SEBI Grade A IT & RBI Grade B technical + finance syllabus",
+      "Build a quantitative & verbal mastery course for GRE / CAT",
+    ],
+  },
+  job: {
+    label: "Jobs & Interview Prep",
+    prompts: [
+      "Prepare me end-to-end for Applied AI / ML Engineer interviews (coding, ML design & behavioral)",
+      "Build a Backend & Data Platform Engineer interview course (SQL, Python, Distributed Systems)",
+      "Prepare me for Quantitative Researcher interviews (Probability, Brainteasers & Market Microstructure)",
+      "Master STAR Behavioral Interviews, Salary Negotiation & Leadership Communication",
+    ],
+  },
+};
 
 const STAGES = [
   { key: "extracting_syllabus", label: "1. Extract Syllabus" },
@@ -106,6 +154,8 @@ export default function ExamCourseBuilder({
   const [numConcepts, setNumConcepts] = useState(6);
   const [useLiveWeb, setUseLiveWeb] = useState(true);
   const [prewarmAudio, setPrewarmAudio] = useState(true);
+  const [starterCategory, setStarterCategory] = useState<"all" | "tech" | "nontech" | "exam" | "job">("all");
+  const [savedPrefs, setSavedPrefs] = useState<UserLearningPreferences | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [bannerMsg, setBannerMsg] = useState<string>("");
@@ -140,6 +190,17 @@ export default function ExamCourseBuilder({
 
   useEffect(() => {
     fetchJobs();
+    setSavedPrefs(loadLocalLearningPrefs());
+    const onPrefsUpdate = () => setSavedPrefs(loadLocalLearningPrefs());
+    window.addEventListener("dp-learning-prefs-updated", onPrefsUpdate);
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const buildPrompt = sp.get("build");
+      if (buildPrompt) {
+        setUserRequest(buildPrompt);
+      }
+    }
+    return () => window.removeEventListener("dp-learning-prefs-updated", onPrefsUpdate);
   }, [fetchJobs]);
 
   const hasActiveJob = jobs.some((j) => j.status !== "completed" && j.status !== "failed");
@@ -248,13 +309,13 @@ export default function ExamCourseBuilder({
             style={{ color: "var(--accent-terracotta)" }}
           >
             <Wand2 className="w-3.5 h-3.5" />
-            Autonomous Exam Course Architect · Gemini + On-Device Background Engine
+            Universal On-Demand Course &amp; Skill Maker · Technical, Non-Technical, Exams &amp; Jobs
           </div>
           <h2 className="font-serif text-xl sm:text-2xl font-semibold" style={{ color: "var(--ink-primary)" }}>
-            Describe Any Exam → Full Syllabus, Roadmap &amp; Video/Audio/Text Lessons
+            Learn Any Skill, Role, or Exam → Full Roadmap + Video, Audio &amp; Text Lessons
           </h2>
           <p className="text-xs sm:text-sm max-w-3xl" style={{ color: "var(--ink-secondary)" }}>
-            Ask for any exam in plain English (or paste an official syllabus). The app notifies you and takes its time in the background using your Gemini API key &amp; device to craft an in-depth prerequisite roadmap plus full interactive Video, Audio &amp; Text lessons.
+            Ask for any technical skill, non-technical life skill (communication, finance, languages, music, leadership), job interview prep, or competitive exam. Processing runs in the background using your Gemini capabilities &amp; saved preferences, notifying you as lessons finish.
           </p>
         </div>
 
@@ -277,9 +338,10 @@ export default function ExamCourseBuilder({
         <div className="flex flex-col sm:flex-row gap-2.5">
           <input
             type="text"
+            name="course_request_prompt"
             value={userRequest}
             onChange={(e) => setUserRequest(e.target.value)}
-            placeholder='e.g. "Prepare me for GATE DA 2027 in 10 weeks focusing on Linear Algebra, Probability, ML, DBMS & Python"'
+            placeholder='e.g. "Teach me Executive Communication & Storytelling", "Master Rust & Systems", or "Prepare me for GATE DA 2027"'
             className="flex-1 min-h-[44px] rounded-xl px-4 py-2.5 text-sm border"
             style={{
               backgroundColor: "var(--bg-surface-alt)",
@@ -305,23 +367,79 @@ export default function ExamCourseBuilder({
           </button>
         </div>
 
-        {/* One-Click Prompt Starters */}
-        <div className="flex flex-wrap gap-1.5">
-          {EXAMPLE_PROMPTS.map((p) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => setUserRequest(p)}
-              className="px-2.5 py-1 rounded-full text-[11px] border transition hover:opacity-85 text-left"
-              style={{
-                backgroundColor: "var(--bg-surface-alt)",
-                borderColor: "var(--border-hairline)",
-                color: "var(--ink-secondary)",
-              }}
-            >
-              + {p.slice(0, 58)}...
-            </button>
-          ))}
+        {/* Category Tabs + Saved Goals Quick Picks */}
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(Object.keys(DOMAIN_STARTERS) as Array<keyof typeof DOMAIN_STARTERS>).map((catKey) => (
+              <button
+                key={catKey}
+                type="button"
+                onClick={() => setStarterCategory(catKey)}
+                className="px-2.5 py-1 rounded-md text-[11px] font-semibold border transition"
+                style={
+                  starterCategory === catKey
+                    ? {
+                        backgroundColor: "var(--accent-terracotta-soft)",
+                        borderColor: "var(--accent-terracotta)",
+                        color: "var(--accent-terracotta)",
+                      }
+                    : {
+                        backgroundColor: "var(--bg-surface-alt)",
+                        borderColor: "var(--border-hairline)",
+                        color: "var(--ink-muted)",
+                      }
+                }
+              >
+                {DOMAIN_STARTERS[catKey].label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {DOMAIN_STARTERS[starterCategory].prompts.map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => setUserRequest(p)}
+                className="px-2.5 py-1 rounded-full text-[11px] border transition hover:opacity-85 text-left"
+                style={{
+                  backgroundColor: "var(--bg-surface-alt)",
+                  borderColor: "var(--border-hairline)",
+                  color: "var(--ink-secondary)",
+                }}
+              >
+                + {p.slice(0, 62)}...
+              </button>
+            ))}
+          </div>
+
+          {savedPrefs && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <span className="text-[10px] font-mono uppercase font-semibold" style={{ color: "var(--ink-muted)" }}>
+                Your Saved Goals:
+              </span>
+              {[
+                ...savedPrefs.non_technical_skills.slice(0, 2),
+                ...savedPrefs.technical_skills.slice(0, 2),
+                ...savedPrefs.target_exams.slice(0, 2),
+                ...savedPrefs.target_jobs.slice(0, 1),
+              ].map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => setUserRequest(`Build a complete first-principles course for: ${g}`)}
+                  className="px-2 py-0.5 rounded-md text-[11px] font-medium border transition hover:opacity-90"
+                  style={{
+                    backgroundColor: "var(--accent-cobalt-soft)",
+                    borderColor: "var(--border-hairline)",
+                    color: "var(--accent-cobalt)",
+                  }}
+                >
+                  ★ {g}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Configuration Row */}

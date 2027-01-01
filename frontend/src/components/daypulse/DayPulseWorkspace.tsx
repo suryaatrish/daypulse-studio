@@ -46,16 +46,19 @@ import TodayTab from "./TodayTab";
 import FuelTab from "./FuelTab";
 import MoveTab from "./MoveTab";
 import TrendsTab from "./TrendsTab";
+import CalendarJournalTab from "./CalendarJournalTab";
 import SettingsTab from "./SettingsTab";
 import QuickAddSheet from "./QuickAddSheet";
+import { useVisualViewportFix } from "@/lib/useVisualViewportFix";
 
-export type DayPulseTabId = "today" | "fuel" | "move" | "trends" | "settings";
+export type DayPulseTabId = "today" | "fuel" | "move" | "trends" | "calendar" | "settings";
 
 const TAB_ROUTES: Record<DayPulseTabId, string> = {
   today: "/daypulse",
   fuel: "/daypulse/fuel",
   move: "/daypulse/move",
   trends: "/daypulse/trends",
+  calendar: "/daypulse/calendar",
   settings: "/daypulse/settings",
 };
 
@@ -70,10 +73,23 @@ export default function DayPulseWorkspace({ initialTab = "today" }: DayPulseWork
   const [quickOpen, setQuickOpen] = useState<boolean>(false);
   const [syncState, setSyncState] = useState<SyncStatus>("idle");
   const [prevWorkout, setPrevWorkout] = useState<WorkoutSession | null>(null);
+  const { fabStyle } = useVisualViewportFix();
 
-  // Hydrate client date, initialize settings, and run continuous background autosync
+  const updateSelectedDate = useCallback((nextIsoOrFn: string | ((prev: string) => string)) => {
+    setSelectedDate((prev) => {
+      const next = typeof nextIsoOrFn === "function" ? nextIsoOrFn(prev) : nextIsoOrFn;
+      if (typeof window !== "undefined") {
+        window.sessionStorage.setItem("dp_selected_date", next);
+      }
+      return next;
+    });
+  }, []);
+
+  // Hydrate client date (preserving selected date across tab switches), initialize settings, and run continuous background autosync
   useEffect(() => {
-    setSelectedDate(getTodayIso());
+    const savedDate =
+      typeof window !== "undefined" ? window.sessionStorage.getItem("dp_selected_date") : null;
+    setSelectedDate(savedDate || getTodayIso());
     setMounted(true);
     let stopAutoSync: (() => void) | null = null;
     const unsub = subscribeSyncStatus(setSyncState);
@@ -94,6 +110,7 @@ export default function DayPulseWorkspace({ initialTab = "today" }: DayPulseWork
     [rawLogs]
   );
   const allBiometrics = useLiveQuery(() => db.biometrics.toArray(), []) ?? [];
+  const allWorkouts = useLiveQuery(() => db.workoutSessions.toArray(), []) ?? [];
   const storedLog = useLiveQuery(() => db.dailyLogs.get(selectedDate), [selectedDate]);
   const storedWorkout = useLiveQuery(() => db.workoutSessions.get(selectedDate), [selectedDate]);
   const studioMission = useLiveQuery(() => db.studioCache.get("today"), []) ?? null;
@@ -165,10 +182,10 @@ export default function DayPulseWorkspace({ initialTab = "today" }: DayPulseWork
         className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b"
         style={{ borderColor: "var(--border-hairline)" }}
       >
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            onClick={() => setSelectedDate((d) => shiftIsoDate(d, -1))}
+            onClick={() => updateSelectedDate((d) => shiftIsoDate(d, -1))}
             className="w-9 h-9 rounded-lg border flex items-center justify-center transition active:scale-95"
             style={{
               backgroundColor: "var(--bg-surface)",
@@ -192,8 +209,9 @@ export default function DayPulseWorkspace({ initialTab = "today" }: DayPulseWork
             <span className="text-xs font-semibold">{formatFriendlyDate(selectedDate)}</span>
             <input
               type="date"
+              name="daypulse_date"
               value={selectedDate}
-              onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
+              onChange={(e) => e.target.value && updateSelectedDate(e.target.value)}
               className="absolute inset-0 opacity-0 cursor-pointer"
               aria-label="Select date"
             />
@@ -201,7 +219,7 @@ export default function DayPulseWorkspace({ initialTab = "today" }: DayPulseWork
 
           <button
             type="button"
-            onClick={() => setSelectedDate((d) => shiftIsoDate(d, 1))}
+            onClick={() => updateSelectedDate((d) => shiftIsoDate(d, 1))}
             className="w-9 h-9 rounded-lg border flex items-center justify-center transition active:scale-95"
             style={{
               backgroundColor: "var(--bg-surface)",
@@ -213,10 +231,33 @@ export default function DayPulseWorkspace({ initialTab = "today" }: DayPulseWork
             <ChevronRight className="w-4 h-4" />
           </button>
 
+          <button
+            type="button"
+            onClick={() => handleNavigateTab(initialTab === "calendar" ? "today" : "calendar")}
+            className="min-h-[36px] px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition"
+            style={
+              initialTab === "calendar"
+                ? {
+                    backgroundColor: "var(--accent-terracotta)",
+                    borderColor: "var(--accent-terracotta)",
+                    color: "#ffffff",
+                  }
+                : {
+                    backgroundColor: "var(--bg-surface)",
+                    borderColor: "var(--border-hairline)",
+                    color: "var(--ink-primary)",
+                  }
+            }
+            title="Open Google Fit-style Monthly Ring Calendar & Full-Day Journal"
+          >
+            <Calendar className="w-3.5 h-3.5" />
+            <span>Calendar</span>
+          </button>
+
           {selectedDate !== todayIso && (
             <button
               type="button"
-              onClick={() => setSelectedDate(todayIso)}
+              onClick={() => updateSelectedDate(todayIso)}
               className="px-2.5 py-1.5 rounded-md text-xs font-semibold"
               style={{
                 backgroundColor: "var(--accent-terracotta-soft)",
@@ -331,6 +372,18 @@ export default function DayPulseWorkspace({ initialTab = "today" }: DayPulseWork
         />
       )}
 
+      {initialTab === "calendar" && (
+        <CalendarJournalTab
+          selectedDate={selectedDate}
+          onSelectDate={updateSelectedDate}
+          logs={allLogs}
+          workouts={allWorkouts}
+          biometrics={allBiometrics}
+          settings={settings}
+          onNavigateTab={handleNavigateTab}
+        />
+      )}
+
       {initialTab === "settings" && (
         <SettingsTab
           settings={settings}
@@ -344,8 +397,8 @@ export default function DayPulseWorkspace({ initialTab = "today" }: DayPulseWork
       <button
         type="button"
         onClick={() => setQuickOpen(true)}
-        className="fixed right-4 bottom-20 md:bottom-6 z-40 w-13 h-13 p-3.5 rounded-full shadow-lg text-white flex items-center justify-center transition active:scale-95 hover:opacity-95"
-        style={{ backgroundColor: "var(--accent-terracotta)" }}
+        className="fixed right-4 bottom-20 md:bottom-6 z-40 w-12 h-12 rounded-full shadow-lg text-white flex items-center justify-center transition active:scale-95 hover:opacity-95"
+        style={{ backgroundColor: "var(--accent-terracotta)", ...fabStyle }}
         aria-label="Quick log"
       >
         <Plus className="w-6 h-6" />

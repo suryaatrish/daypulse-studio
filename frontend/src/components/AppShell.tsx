@@ -7,7 +7,7 @@ import {
   Activity,
   AlertTriangle,
   BookOpen,
-  Code,
+  Calendar,
   Compass,
   Dumbbell,
   LayoutGrid,
@@ -17,30 +17,30 @@ import {
   MoreHorizontal,
   Search,
   Settings,
+  Sparkles,
   Sun,
   Utensils,
+  Wand2,
   X,
 } from "lucide-react";
 import { StudioProvider, useStudio } from "@/lib/context";
 import SessionTimerBar from "@/components/SessionTimerBar";
 import TutorChatSidebar from "@/components/TutorChatSidebar";
 import CommandPalette from "@/components/CommandPalette";
+import LearningPreferencesModal from "@/components/LearningPreferencesModal";
 import NotificationBell from "@/components/daypulse/NotificationBell";
+import { useVisualViewportFix } from "@/lib/useVisualViewportFix";
 
-const STUDIO_NAV = [
-  { href: "/", label: "Today" },
-  { href: "/roadmap", label: "Roadmap" },
-  { href: "/learn/22", label: "Notebook" },
-  { href: "/arena", label: "Practice" },
-  { href: "/portfolio", label: "Projects" },
-  { href: "/thesis", label: "Viva" },
-  { href: "/exams", label: "Exams" },
-  { href: "/career", label: "Career" },
-  { href: "/ingest", label: "Library" },
-  { href: "/settings", label: "Settings" },
+const DAYPULSE_DESKTOP_NAV = [
+  { href: "/daypulse", label: "Today", icon: Activity },
+  { href: "/daypulse/calendar", label: "Calendar", icon: Calendar },
+  { href: "/daypulse/fuel", label: "Fuel", icon: Utensils },
+  { href: "/daypulse/move", label: "Move", icon: Dumbbell },
+  { href: "/daypulse/trends", label: "Trends", icon: LineChart },
+  { href: "/daypulse/settings", label: "Settings", icon: Settings },
 ];
 
-const DAYPULSE_NAV = [
+const DAYPULSE_MOBILE_NAV = [
   { href: "/daypulse", label: "Today", icon: Activity },
   { href: "/daypulse/fuel", label: "Fuel", icon: Utensils },
   { href: "/daypulse/move", label: "Move", icon: Dumbbell },
@@ -48,17 +48,10 @@ const DAYPULSE_NAV = [
   { href: "/daypulse/settings", label: "Settings", icon: Settings },
 ];
 
-const STUDIO_MOBILE_PRIMARY = [
-  { href: "/", label: "Today", icon: LayoutGrid },
-  { href: "/roadmap", label: "Roadmap", icon: Compass },
-  { href: "/arena", label: "Practice", icon: Code },
-  { href: "/learn/22", label: "Notebook", icon: BookOpen },
-];
-
 const STUDIO_MOBILE_MORE = [
+  { href: "/exams", label: "Course Maker & Exams" },
   { href: "/portfolio", label: "Projects" },
   { href: "/thesis", label: "Viva Defense" },
-  { href: "/exams", label: "Exams" },
   { href: "/career", label: "Career Pipeline" },
   { href: "/ingest", label: "Library" },
   { href: "/settings", label: "Studio Settings" },
@@ -70,9 +63,59 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   const { settingsStatus, chatOpen, setChatOpen } = useStudio();
   const [theme, setTheme] = useState<"paper" | "ink">("ink");
   const [paletteOpen, setPaletteOpen] = useState<boolean>(false);
+  const [prefsOpen, setPrefsOpen] = useState<boolean>(false);
   const [moreOpen, setMoreOpen] = useState<boolean>(false);
+  const [lastDayPulseHref, setLastDayPulseHref] = useState<string>("/daypulse");
+  const [lastStudioHref, setLastStudioHref] = useState<string>("/");
+  const [lastLearnHref, setLastLearnHref] = useState<string>("/learn/1");
+  const { bottomBarStyle } = useVisualViewportFix();
 
   const isDayPulse = pathname.startsWith("/daypulse");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const savedDp = window.sessionStorage.getItem("dp_last_href");
+    const savedSt = window.sessionStorage.getItem("studio_last_href");
+    const savedLn = window.localStorage.getItem("studio_last_learn_href");
+    if (savedDp) setLastDayPulseHref(savedDp);
+    if (savedSt) setLastStudioHref(savedSt);
+    if (savedLn) setLastLearnHref(savedLn);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (pathname.startsWith("/daypulse")) {
+      setLastDayPulseHref(pathname);
+      window.sessionStorage.setItem("dp_last_href", pathname);
+    } else {
+      setLastStudioHref(pathname);
+      window.sessionStorage.setItem("studio_last_href", pathname);
+      if (pathname.startsWith("/learn/")) {
+        setLastLearnHref(pathname);
+        window.localStorage.setItem("studio_last_learn_href", pathname);
+      }
+    }
+  }, [pathname]);
+
+  const studioNav = [
+    { href: "/", label: "Today" },
+    { href: "/roadmap", label: "Roadmap" },
+    { href: lastLearnHref, label: "Notebook" },
+    { href: "/exams", label: "Courses & Exams" },
+    { href: "/arena", label: "Practice" },
+    { href: "/portfolio", label: "Projects" },
+    { href: "/thesis", label: "Viva" },
+    { href: "/career", label: "Career" },
+    { href: "/ingest", label: "Library" },
+    { href: "/settings", label: "Settings" },
+  ];
+
+  const studioMobilePrimary = [
+    { href: "/", label: "Today", icon: LayoutGrid },
+    { href: "/roadmap", label: "Roadmap", icon: Compass },
+    { href: "/exams", label: "Courses", icon: Wand2 },
+    { href: lastLearnHref, label: "Notebook", icon: BookOpen },
+  ];
 
   // Dark-mode-first default (Warm Charcoal "ink"), respecting any saved preference
   useEffect(() => {
@@ -121,11 +164,14 @@ function ShellInner({ children }: { children: React.ReactNode }) {
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
         e.preventDefault();
         setChatOpen(!chatOpen);
+      } else if (e.altKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        router.push(isDayPulse ? lastStudioHref : lastDayPulseHref);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [chatOpen, setChatOpen]);
+  }, [chatOpen, setChatOpen, isDayPulse, lastStudioHref, lastDayPulseHref, router]);
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -172,7 +218,8 @@ function ShellInner({ children }: { children: React.ReactNode }) {
               }}
             >
               <Link
-                href="/daypulse"
+                href={isDayPulse ? "/daypulse" : lastDayPulseHref}
+                title="Switch to DayPulse (Alt+S)"
                 className="px-2.5 py-1 rounded-md text-[11px] font-semibold transition"
                 style={
                   isDayPulse
@@ -183,7 +230,8 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                 DayPulse
               </Link>
               <Link
-                href="/"
+                href={!isDayPulse ? "/" : lastStudioHref}
+                title="Switch to FirstPrinciples Studio (Alt+S)"
                 className="px-2.5 py-1 rounded-md text-[11px] font-semibold transition"
                 style={
                   !isDayPulse
@@ -199,7 +247,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           {/* Desktop Inline Text Nav */}
           <nav className="hidden md:flex items-center gap-1 overflow-x-auto no-scrollbar">
             {isDayPulse
-              ? DAYPULSE_NAV.map((item) => {
+              ? DAYPULSE_DESKTOP_NAV.map((item) => {
                   const active = pathname === item.href;
                   return (
                     <Link
@@ -220,12 +268,12 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                     </Link>
                   );
                 })
-              : STUDIO_NAV.map((item) => {
+              : studioNav.map((item) => {
                   const isLearn = item.href.startsWith("/learn") && pathname.startsWith("/learn");
                   const active = pathname === item.href || isLearn;
                   return (
                     <Link
-                      key={item.href}
+                      key={item.label}
                       href={item.href}
                       className="px-2 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition"
                       style={
@@ -244,8 +292,23 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                 })}
           </nav>
 
-          {/* Right Utilities: Bell, ⌘K, Tutor Drawer (Studio), Theme */}
+          {/* Right Utilities: Goals & Skills, Bell, ⌘K, Tutor Drawer (Studio), Theme */}
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setPrefsOpen(true)}
+              className="px-2.5 py-1.5 rounded-md border text-xs font-semibold flex items-center gap-1.5 transition hover:opacity-85"
+              style={{
+                backgroundColor: "var(--bg-surface)",
+                borderColor: "var(--border-hairline)",
+                color: "var(--accent-terracotta)",
+              }}
+              title="Goals, Skills to Learn, Exams & Job Preferences"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">Goals &amp; Skills</span>
+            </button>
+
             <NotificationBell />
             <button
               type="button"
@@ -330,21 +393,25 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         {children}
       </main>
 
-      {/* Mobile Sticky Bottom Tab Bar (<768px) */}
+      {/* Mobile Sticky Bottom Tab Bar (<768px) — Zoom-invariant via VisualViewport */}
       <nav
         className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t backdrop-blur-md pb-safe"
         style={{
           backgroundColor:
             theme === "paper" ? "rgba(250, 247, 242, 0.96)" : "rgba(20, 18, 16, 0.96)",
           borderColor: "var(--border-hairline)",
+          ...bottomBarStyle,
         }}
         aria-label="Mobile navigation"
       >
         <div className="grid grid-cols-5 h-14 items-center">
           {isDayPulse ? (
-            DAYPULSE_NAV.map((item) => {
+            DAYPULSE_MOBILE_NAV.map((item) => {
               const Icon = item.icon;
-              const active = pathname === item.href;
+              const isTodayGroup =
+                item.href === "/daypulse" &&
+                (pathname === "/daypulse" || pathname === "/daypulse/calendar");
+              const active = pathname === item.href || isTodayGroup;
               return (
                 <Link
                   key={item.href}
@@ -361,7 +428,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
             })
           ) : (
             <>
-              {STUDIO_MOBILE_PRIMARY.map((item) => {
+              {studioMobilePrimary.map((item) => {
                 const Icon = item.icon;
                 const isLearn = item.href.startsWith("/learn") && pathname.startsWith("/learn");
                 const active = pathname === item.href || isLearn;
@@ -436,6 +503,33 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                   {item.label}
                 </Link>
               ))}
+              <Link
+                href="/arena"
+                onClick={() => setMoreOpen(false)}
+                className="min-h-[44px] px-3 rounded-lg border flex items-center text-xs font-semibold"
+                style={{
+                  backgroundColor: "var(--bg-surface-alt)",
+                  borderColor: "var(--border-hairline)",
+                  color: "var(--ink-primary)",
+                }}
+              >
+                Practice Arena
+              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreOpen(false);
+                  setPrefsOpen(true);
+                }}
+                className="min-h-[44px] px-3 rounded-lg border flex items-center gap-1.5 text-xs font-semibold"
+                style={{
+                  backgroundColor: "var(--accent-cobalt-soft)",
+                  borderColor: "var(--accent-cobalt)",
+                  color: "var(--accent-cobalt)",
+                }}
+              >
+                <Sparkles className="w-3.5 h-3.5" /> Goals &amp; Skills
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -452,6 +546,9 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
+      {/* Always-On Global Goals, Skills, Exams & Job Preferences Drawer */}
+      <LearningPreferencesModal open={prefsOpen} onClose={() => setPrefsOpen(false)} />
+
       {/* Slide-Over Tutor Drawer (Zero Layout Crowding) */}
       <TutorChatSidebar />
 
@@ -461,6 +558,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         onClose={() => setPaletteOpen(false)}
         theme={theme}
         onToggleTheme={toggleTheme}
+        onOpenPreferences={() => setPrefsOpen(true)}
       />
     </div>
   );

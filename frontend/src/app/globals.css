@@ -83,11 +83,35 @@ html[data-theme="ink"] {
   font-variant-numeric: tabular-nums;
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+button,
+a,
+input,
+select,
+textarea,
+label {
+  touch-action: manipulation;
+}
+
+/* Prevent involuntary mobile browser auto-zoom on input focus (<768px) */
+@media (max-width: 767px) {
+  input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
 body {
   background-color: var(--bg-canvas);
   background-image: radial-gradient(var(--bg-dot) 1px, transparent 1px);
   background-size: 22px 22px;
   color: var(--ink-primary);
+  overflow-x: hidden;
   @apply antialiased selection:bg-orange-500/20;
 }
 

@@ -12,6 +12,9 @@ export const metadata: Metadata = {
     statusBarStyle: "black-translucent",
     title: "DayPulse Studio",
   },
+  other: {
+    "mobile-web-app-capable": "yes",
+  },
   icons: {
     icon: [
       { url: "/icon.svg", type: "image/svg+xml" },

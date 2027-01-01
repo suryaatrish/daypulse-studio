@@ -23,7 +23,8 @@ export type VideoDomain =
   | "linalg"
   | "ml"
   | "algorithms"
-  | "calculus";
+  | "calculus"
+  | "framework";
 
 export interface VideoSceneInfo {
   id: string;
@@ -104,12 +105,26 @@ const DOMAIN_META: Record<
     p2: { name: "Secant Δx", min: 0.05, max: 1.6, step: 0.05, defaultVal: 0.45 },
     p3: { name: "Frequency ω", min: 0.6, max: 2.4, step: 0.1, defaultVal: 1.2 },
   },
+  framework: {
+    label: "Systems & Skills",
+    p1: { name: "Practice Intensity", min: 0.3, max: 2.0, step: 0.05, defaultVal: 1.15, unit: "×" },
+    p2: { name: "Feedback Gain", min: 0.2, max: 1.8, step: 0.05, defaultVal: 1.05, unit: "×" },
+    p3: { name: "Friction / Noise", min: 0.05, max: 1.2, step: 0.05, defaultVal: 0.25 },
+  },
 };
 
 function detectDomain(lesson: AVLessonData, trackTitle: string): VideoDomain {
   const hay = `${lesson.concept_title} ${lesson.tagline} ${trackTitle} ${
     lesson.examples.interactive_visual_spec?.title || ""
   }`.toLowerCase();
+
+  if (
+    /(skill studio|communication|speaking|storytelling|negotiation|leadership|management|product|writing|language|music|guitar|psychology|personal finance|investing|behavioral|habit|design|ux)/.test(
+      hay
+    )
+  ) {
+    return "framework";
+  }
 
   if (/(quantum|qubit|bloch|qml|hilbert|entangl|superpos|variational|circuit|pauli|fourier|wave)/.test(hay)) {
     return "quantum";
@@ -1136,6 +1151,125 @@ export default function ConceptVideoStage({
           ctx.font = "700 16px ui-monospace, monospace";
           ctx.fillText(r.v, rx + 18, ry + 20);
         });
+      } else if (st.domain === "framework") {
+        // --- SYSTEMS, MENTAL MODELS & SKILL FLYWHEEL ENGINE (For Non-Technical, Business, Finance & Career Skills) ---
+        const ox = 56;
+        const oy = 90;
+        const lw = 430;
+        const lh = 330;
+        drawRoundedRect(ctx, ox, oy, lw, lh, 14);
+        ctx.fillStyle = "rgba(28, 25, 22, 0.9)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(244,238,228,0.12)";
+        ctx.stroke();
+
+        ctx.textAlign = "left";
+        ctx.fillStyle = palette.ochre;
+        ctx.font = "700 11px ui-monospace, monospace";
+        ctx.fillText("FIRST-PRINCIPLES SKILL FLYWHEEL", ox + 18, oy + 26);
+
+        const cx = ox + lw * 0.5;
+        const cy = oy + lh * 0.54;
+        const ringR = 104;
+        const intensity = effP1;
+        const fbGain = effP2;
+        const friction = effP3;
+        const netRate = Math.max(0.15, intensity * fbGain - friction * 0.65);
+
+        // Orbit ring
+        ctx.strokeStyle = "rgba(229, 169, 76, 0.28)";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Orbiting energy pulses
+        for (let k = 0; k < 3; k++) {
+          const ang = simTime * 1.15 * netRate + (k * Math.PI * 2) / 3;
+          const px = cx + Math.cos(ang) * ringR;
+          const py = cy + Math.sin(ang) * ringR;
+          ctx.fillStyle = palette.terracotta;
+          ctx.beginPath();
+          ctx.arc(px, py, 6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        const stages = [
+          { lbl: "1. Principle", ang: -Math.PI / 2, col: palette.cobalt },
+          { lbl: "2. Deliberate Act", ang: 0, col: palette.terracotta },
+          { lbl: "3. Tight Feedback", ang: Math.PI / 2, col: palette.sage },
+          { lbl: "4. Habit Lock", ang: Math.PI, col: palette.plum },
+        ];
+        stages.forEach((sg, idx) => {
+          const nx = cx + Math.cos(sg.ang) * ringR;
+          const ny = cy + Math.sin(sg.ang) * ringR;
+          const activeStage = Math.floor((simTime * netRate) % 4) === idx;
+          drawRoundedRect(ctx, nx - 58, ny - 18, 116, 36, 10);
+          ctx.fillStyle = activeStage ? sg.col : palette.bgPanel;
+          ctx.fill();
+          ctx.strokeStyle = sg.col;
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+
+          ctx.fillStyle = activeStage ? "#141210" : palette.ink;
+          ctx.font = "700 11px ui-sans-serif, system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(sg.lbl, nx, ny);
+        });
+
+        // Right: Compounding Mastery S-Curve vs Naive Plateau
+        const rx = ox + lw + 22;
+        const rw = W - rx - 44;
+        drawRoundedRect(ctx, rx, oy, rw, lh, 14);
+        ctx.fillStyle = "rgba(28, 25, 22, 0.9)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(244,238,228,0.12)";
+        ctx.stroke();
+
+        ctx.textAlign = "left";
+        ctx.fillStyle = palette.sage;
+        ctx.font = "700 11px ui-monospace, monospace";
+        ctx.fillText("COMPOUNDING MASTERY TRAJECTORY", rx + 18, oy + 26);
+
+        // Naive plateau curve (dashed)
+        ctx.strokeStyle = "rgba(166, 156, 142, 0.5)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        for (let i = 0; i <= 80; i++) {
+          const t = i / 80;
+          const yVal = 0.42 * (1 - Math.exp(-3.5 * t));
+          const px = rx + 24 + t * (rw - 48);
+          const py = oy + lh - 58 - yVal * (lh - 115);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // First-principles compounding S-curve
+        ctx.strokeStyle = palette.sage;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (let i = 0; i <= 80; i++) {
+          const t = i / 80;
+          const sVal = 1 / (1 + Math.exp(-7.5 * netRate * (t - 0.42)));
+          const px = rx + 24 + t * (rw - 48);
+          const py = oy + lh - 58 - sVal * (lh - 115);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+
+        const masteryEst = Math.min(99, Math.round((1 / (1 + Math.exp(-4.2 * (netRate - 0.7)))) * 100));
+        ctx.fillStyle = palette.ink;
+        ctx.font = "700 14px ui-monospace, monospace";
+        ctx.fillText(
+          `Projected Mastery Yield: ${masteryEst}%  (Net Gain ${netRate.toFixed(2)}×)`,
+          rx + 22,
+          oy + lh - 22
+        );
       } else {
         // --- ML / DECISION BOUNDARY / PROBABILITY ENGINE ---
         const ox = 68;

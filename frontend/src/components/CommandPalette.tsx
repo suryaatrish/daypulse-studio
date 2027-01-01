@@ -19,23 +19,25 @@ interface CommandPaletteProps {
   onClose: () => void;
   theme: "paper" | "ink";
   onToggleTheme: () => void;
+  onOpenPreferences?: () => void;
 }
 
 const STATIC_PAGES: PaletteItem[] = [
   { id: "dp-today", group: "Pages", title: "DayPulse — Today", subtitle: "Ramp banner, daily rings, sleep, pool, study & me time", href: "/daypulse" },
-  { id: "dp-fuel", group: "Pages", title: "DayPulse — Fuel", subtitle: "Hostel mess menu, room fuel, chai spacing & hydration", href: "/daypulse/fuel" },
+  { id: "dp-calendar", group: "Pages", title: "DayPulse — Calendar Journal", subtitle: "Google Fit-style monthly activity rings, wins, watchouts & all-day logs", href: "/daypulse/calendar" },
+  { id: "dp-fuel", group: "Pages", title: "DayPulse — Fuel", subtitle: "Hostel mess menu, Smart Food Fill, chai spacing & hydration", href: "/daypulse/fuel" },
   { id: "dp-move", group: "Pages", title: "DayPulse — Move", subtitle: "Strength workouts, rest timer, steps & cardio", href: "/daypulse/move" },
   { id: "dp-trends", group: "Pages", title: "DayPulse — Trends", subtitle: "Rolling charts, Sunday check-in & insights", href: "/daypulse/trends" },
   { id: "dp-settings", group: "Pages", title: "DayPulse — Settings", subtitle: "Targets, mess menu editor, Google Fit & JSON backup", href: "/daypulse/settings" },
   { id: "pg-today", group: "Pages", title: "Studio — Today", subtitle: "Daily workbench & guided queue", href: "/" },
-  { id: "pg-roadmap", group: "Pages", title: "Studio — Roadmap", subtitle: "21-week May 2027 plan & dependency graph", href: "/roadmap" },
+  { id: "pg-roadmap", group: "Pages", title: "Studio — Roadmap", subtitle: "Critical-path roadmap & interactive dependency graph", href: "/roadmap" },
+  { id: "pg-exams", group: "Pages", title: "Studio — Course Maker & Exams", subtitle: "Build Video/Audio/Text courses for any skill, job, or exam", href: "/exams" },
   { id: "pg-arena", group: "Pages", title: "Studio — Practice", subtitle: "1,762 Python, DSA & SQL problems", href: "/arena" },
   { id: "pg-portfolio", group: "Pages", title: "Studio — Projects", subtitle: "GitHub portfolio milestones", href: "/portfolio" },
   { id: "pg-thesis", group: "Pages", title: "Studio — Viva", subtitle: "MTech QML & SCES 2027 defense", href: "/thesis" },
-  { id: "pg-exams", group: "Pages", title: "Studio — Exams", subtitle: "15 open govt/scientist exams & mocks", href: "/exams" },
   { id: "pg-career", group: "Pages", title: "Studio — Career", subtitle: "84 roles, JD analyzer & referral templates", href: "/career" },
   { id: "pg-ingest", group: "Pages", title: "Studio — Library", subtitle: "Ingest PDFs, URLs, syllabi & notes", href: "/ingest" },
-  { id: "pg-settings", group: "Pages", title: "Studio — Settings", subtitle: "API key, IST hours & JSON backup", href: "/settings" },
+  { id: "pg-settings", group: "Pages", title: "Studio — Settings", subtitle: "Gemini API key, IST hours & JSON backup", href: "/settings" },
 ];
 
 export default function CommandPalette({
@@ -43,6 +45,7 @@ export default function CommandPalette({
   onClose,
   theme,
   onToggleTheme,
+  onOpenPreferences,
 }: CommandPaletteProps) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -123,17 +126,28 @@ export default function CommandPalette({
       },
     };
 
-    const allBase = [...STATIC_PAGES, themeAction, ...concepts];
+    const prefsAction: PaletteItem = {
+      id: "act-prefs",
+      group: "Actions",
+      title: "Open Goals, Skills, Exams & Job Preferences",
+      subtitle: "Configure technical/non-technical skills to learn & build courses on demand",
+      action: () => {
+        onClose();
+        onOpenPreferences?.();
+      },
+    };
+
+    const allBase = [prefsAction, ...STATIC_PAGES, themeAction, ...concepts];
     const filtered = q
       ? allBase.filter(
           (i) =>
             i.title.toLowerCase().includes(q) ||
             (i.subtitle || "").toLowerCase().includes(q)
         )
-      : [...STATIC_PAGES, themeAction, ...concepts.slice(0, 6)];
+      : [prefsAction, ...STATIC_PAGES, themeAction, ...concepts.slice(0, 6)];
 
-    return [...filtered.slice(0, 10), ...problems.slice(0, 6)];
-  }, [query, concepts, problems, theme, onToggleTheme, onClose]);
+    return [...filtered.slice(0, 11), ...problems.slice(0, 6)];
+  }, [query, concepts, problems, theme, onToggleTheme, onClose, onOpenPreferences]);
 
   useEffect(() => {
     setSelectedIdx(0);
@@ -167,6 +181,7 @@ export default function CommandPalette({
           <input
             ref={inputRef}
             type="text"
+            name="command_palette_search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {

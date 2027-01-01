@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -48,6 +48,12 @@ export default function TrendsTab({
   );
   const [bioNotes, setBioNotes] = useState<string>(existingBio?.notes ?? "");
   const [bioSaved, setBioSaved] = useState<boolean>(false);
+
+  useEffect(() => {
+    setWeightInput(existingBio?.weightKg != null ? String(existingBio.weightKg) : "");
+    setWaistInput(existingBio?.waistCm != null ? String(existingBio.waistCm) : "");
+    setBioNotes(existingBio?.notes ?? "");
+  }, [selectedDate, existingBio?.weightKg, existingBio?.waistCm, existingBio?.notes]);
 
   const days = windowView === "month" ? 30 : 7;
   const summary = useMemo(

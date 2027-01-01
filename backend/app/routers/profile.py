@@ -27,6 +27,7 @@ from app.db.models import (
     Track,
     UserProfile,
 )
+from pydantic import BaseModel, Field
 from app.schemas.profile import (
     ProfileResponse,
     ProfileUpdateRequest,
@@ -36,6 +37,68 @@ from app.schemas.profile import (
 from app.services.llm_service import resolve_api_config
 
 router = APIRouter(prefix="/api", tags=["profile & settings"])
+
+DEFAULT_LEARNING_PREFERENCES: dict[str, Any] = {
+    "technical_skills": [
+        "Python & Backend System Design",
+        "Machine Learning & Anomaly Detection",
+        "Analytical SQL & Data Engineering",
+        "Quantum Machine Learning (QML)",
+    ],
+    "non_technical_skills": [
+        "Executive Communication & Storytelling",
+        "Personal Finance & Index Investing",
+        "Negotiation & High-Stakes Interview Presence",
+    ],
+    "target_exams": [
+        "BARC OCES / DGFS 2027",
+        "GATE CS & Data Science (DA)",
+        "ISRO Scientist-B / SEBI Grade A",
+    ],
+    "target_jobs": [
+        "AI / ML Engineer",
+        "Applied Scientist / Research Engineer",
+        "Backend / Data Platform Engineer",
+    ],
+    "learning_style": "first_principles_deep",
+    "preferred_modality": "video_audio_interactive",
+    "daily_minutes_budget": 90,
+    "custom_notes": "",
+}
+
+
+class LearningPreferencesPayload(BaseModel):
+    technical_skills: list[str] = Field(default_factory=list)
+    non_technical_skills: list[str] = Field(default_factory=list)
+    target_exams: list[str] = Field(default_factory=list)
+    target_jobs: list[str] = Field(default_factory=list)
+    learning_style: str = "first_principles_deep"
+    preferred_modality: str = "video_audio_interactive"
+    daily_minutes_budget: int = Field(default=90, ge=15, le=600)
+    custom_notes: str = ""
+
+
+@router.get("/learning-preferences")
+def get_learning_preferences(db: Session = Depends(get_db)) -> dict[str, Any]:
+    row = db.get(AppSetting, "user_learning_preferences")
+    if not row or not row.value:
+        return DEFAULT_LEARNING_PREFERENCES
+    try:
+        parsed = json.loads(row.value)
+        return {**DEFAULT_LEARNING_PREFERENCES, **parsed}
+    except Exception:
+        return DEFAULT_LEARNING_PREFERENCES
+
+
+@router.put("/learning-preferences")
+def update_learning_preferences(
+    payload: LearningPreferencesPayload,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    data = payload.model_dump()
+    _upsert_setting(db, "user_learning_preferences", json.dumps(data))
+    db.commit()
+    return data
 
 
 def _serialize_profile(prof: UserProfile) -> ProfileResponse:

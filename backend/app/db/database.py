@@ -15,6 +15,8 @@ class Base(DeclarativeBase):
 
 def build_engine(database_url: str | None = None) -> Engine:
     url = database_url or settings.database_url
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://") :]
     connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
     eng = create_engine(url, connect_args=connect_args, future=True)
 

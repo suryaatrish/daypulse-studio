@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
-from app.db.models import ConceptNode, LessonArtifact, Track
+from app.db.models import AppSetting, ConceptNode, LessonArtifact, Track
 from app.schemas.lesson import FirstPrinciplesLessonSchema
 from app.services.dag_service import get_prerequisites
 from app.services.lesson_templates import build_default_lesson_for_concept
@@ -51,33 +52,71 @@ def get_or_generate_lesson(
     next_version = (latest.version + 1) if latest else 1
 
     if cfg["api_key_configured"]:
-        sys_inst = (
-            "You are a world-class First-Principles AI/CS/Math/Quantum Professor tutoring Surya Atrish "
-            "(24yo MTech AI & ML scholar at NIT Uttarakhand targeting May 2027 technical fresher roles, "
-            "Anomaly Detection, BARC/DRDO/ISRO Scientist exams, and defending an MTech thesis + SCES 2027 paper on "
-            "QNN, QSVM, VQC, and Ancilla-Reset QRC). Produce rigorous, zero-fluff derivations, concrete hand calculations, "
-            "standalone runnable NumPy/Matplotlib code (using only Python stdlib + numpy/scipy/sklearn/matplotlib), "
-            "and sharp edge-case diagnostics."
+        is_non_tech = bool(
+            re.search(
+                r"\b(skill studio|communication|speaking|storytelling|negotiation|leadership|management|product|"
+                r"marketing|writing|language|guitar|piano|music|chess|psychology|habit|productivity|cooking|"
+                r"personal finance|investing|sales|design|ux|behavioral|soft skill)\b",
+                f"{node.title} {track.title if track else ''} {exam_context or ''}",
+                re.I,
+            )
         )
+        pref_row = db.get(AppSetting, "user_learning_preferences")
+        pref_note = ""
+        if pref_row and pref_row.value:
+            try:
+                p = json.loads(pref_row.value)
+                pref_note = (
+                    f"\nLearner Preferences: style={p.get('learning_style', 'first_principles_deep')}, "
+                    f"modality={p.get('preferred_modality', 'video_audio_interactive')}, "
+                    f"daily_budget={p.get('daily_minutes_budget', 90)}m/day.\n"
+                )
+            except Exception:
+                pass
+
+        if is_non_tech:
+            sys_inst = (
+                "You are a world-class First-Principles Master Coach & Educator teaching practical human, creative, "
+                "financial, communication, and leadership skills from ground-zero cause-and-effect principles. "
+                "Avoid fluff platitudes: teach concrete mental models, step-by-step worked real-world dialogues or "
+                "numerical scenarios, subtle failure traps, and actionable practice rubrics."
+            )
+        else:
+            sys_inst = (
+                "You are a world-class First-Principles AI/CS/Math/Engineering Professor. "
+                "Produce rigorous, zero-fluff derivations, concrete hand calculations, "
+                "standalone runnable Python/NumPy verification scripts, and sharp edge-case diagnostics."
+            )
+
         exam_addon = (
-            f"\nTarget Exam & Syllabus Context (tailor derivations, hand-calc examples, edge-case traps, and MCQs directly to this exam): {exam_context}\n"
+            f"\nTarget Course / Skill / Exam Context: {exam_context}\n"
             if exam_context
             else ""
+        )
+        deriv_req = (
+            "3. math_derivation: >= 3 numbered structural steps modeling the core cause-and-effect mental model "
+            "(express key structural relationships cleanly in KaTeX latex_equation such as \\text{Impact} = \\frac{\\text{Clarity} \\times \\text{Specificity}}{\\text{Friction}}, "
+            "with symbol_definitions, why_this_step_works, and geometric_meaning explaining the behavioral/structural intuition).\n"
+            "4. examples: ALL 6 mandatory fields — real_world_analogy, worked_numerical_hand_calc (concrete step-by-step worked dialogue, case breakdown, or numerical scorecard), "
+            "edge_cases_and_counterexamples (common mistakes & psychological traps), scratch_python_numpy_code (standalone runnable Python script simulating a practice rubric scorer or compounding tracker), "
+            "domain_linked_example (how to apply this in real interviews, workplace, or daily life), and interactive_visual_spec.\n"
+            if is_non_tech
+            else "3. math_derivation: >= 3 numbered steps with clean KaTeX latex_equation (no surrounding $$ delimiters), symbol_definitions, why_this_step_works, geometric_meaning.\n"
+            "4. examples: ALL 6 mandatory examples including worked_numerical_hand_calc with real small numbers, edge_cases_and_counterexamples, "
+            "scratch_python_numpy_code (runnable standalone Python script printing verification numbers), "
+            "domain_linked_example tied to production engineering, exams, or interviews, "
+            "and interactive_visual_spec choosing plot_family from [logistic_boundary, isolation_anomaly, bloch_sphere_qubit, svm_rbf_kernel, gradient_descent_quadratic, hypothesis_pvalue, fourier_wave_packet] with 3 sliders + runnable matplotlib_script.\n"
         )
         prompt = (
             f"Generate a complete First-Principles Lesson for concept: '{node.title}' "
             f"(Track: '{track.title if track else 'Core'}', Difficulty: {node.difficulty}/5).\n"
-            f"Prerequisites: {', '.join(prereqs) if prereqs else 'Foundational algebra & Python'}.\n"
-            f"{exam_addon}"
+            f"Prerequisites: {', '.join(prereqs) if prereqs else 'Foundational reasoning'}.\n"
+            f"{pref_note}{exam_addon}"
             "Requirements:\n"
             "1. intuition_first: vivid everyday analogy with zero jargon.\n"
             "2. prerequisites_checklist: prerequisites + 3 readiness questions with quick answers.\n"
-            "3. math_derivation: >= 3 numbered steps with clean KaTeX latex_equation (no surrounding $$ delimiters), symbol_definitions, why_this_step_works, geometric_meaning.\n"
-            "4. examples: ALL 6 mandatory examples including worked_numerical_hand_calc with real small numbers, edge_cases_and_counterexamples, "
-            "scratch_python_numpy_code (runnable standalone Python script printing verification numbers and plotting with matplotlib.pyplot), "
-            "domain_linked_example tied to Fraud/Anomaly Detection, QNN/QSVM/VQC/QRC, Quant Finance, or CSE/Govt Exams, "
-            "and interactive_visual_spec choosing plot_family from [logistic_boundary, isolation_anomaly, bloch_sphere_qubit, svm_rbf_kernel, gradient_descent_quadratic, hypothesis_pvalue, fourier_wave_packet] with 3 sliders + runnable matplotlib_script.\n"
-            "5. active_checks: 3 challenging conceptual/edge-case MCQs, 1 derivation_gap_fill, and 1 feynman_prompt."
+            f"{deriv_req}"
+            "5. active_checks: 3 challenging scenario/edge-case MCQs, 1 derivation_gap_fill, and 1 feynman_prompt."
         )
         parsed, citations, err = generate_structured(
             db=db,
